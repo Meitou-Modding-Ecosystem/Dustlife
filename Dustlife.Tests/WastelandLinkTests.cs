@@ -93,6 +93,18 @@ public sealed class WastelandLinkTests
     }
 
     [Fact]
+    public void A_siege_goes_to_TWR_with_the_besieger_and_no_text()
+    {
+        // aaallleeeccc on #7: TWR's Workshop build has its own siege-began line; send the town and the besieging faction, text blank
+        TwrApi4.Calls.Clear();
+        TwrApi4.Answer = true;
+        var (w, _, b) = War();
+        var link = new WastelandLink(() => typeof(TwrApi4));
+        Assert.Equal(1, link.Forward(w, [Emit(w, EventType.SiegeBegan, 0, 1, b.Id, 2, "siege_begin", "Holy Nation", b.Name, "Shek Kingdom")]));
+        Assert.Equal(["node|town:2222-rebirth.mod|siege-began|Holy Nation||60|dustlife"], TwrApi4.Calls);
+    }
+
+    [Fact]
     public void Only_the_kinds_TWR_hears_are_sent()
     {
         TwrApi4.Calls.Clear();

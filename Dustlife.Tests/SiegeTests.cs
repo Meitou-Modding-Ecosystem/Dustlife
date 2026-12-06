@@ -117,6 +117,22 @@ public sealed class SiegeTests
     }
 
     [Fact]
+    public void A_band_besieging_someone_elses_town_keeps_no_Rivalry_claim()
+    {
+        // Mazal on #7: a 3-10 day siege near the player held Rivalry Core's hostile-party slot the whole time
+        var s = NewSiege();
+        var b = Besiege(s, 1f);
+        Hours(s, 0.5);
+        Assert.Equal(BandState.Siege, b.State);
+        Assert.True(Dustlife.Game.RivalryLink.AimedElsewhere(s.W, b));                     // a Holy Nation town: not aimed at the player
+        s.W.Places[s.Stack].PlayerOwned = true;
+        Assert.False(Dustlife.Game.RivalryLink.AimedElsewhere(s.W, b));                    // the player's own town: the claim holds
+        b.State = BandState.Moving;
+        s.W.Places[s.Stack].PlayerOwned = false;
+        Assert.False(Dustlife.Game.RivalryLink.AimedElsewhere(s.W, b));                    // on the march: as before
+    }
+
+    [Fact]
     public void A_war_host_leader_rides_out_of_a_rout()
     {
         var w = new World();
@@ -136,9 +152,21 @@ public sealed class SiegeTests
             (lead.Size, enemy.Size, enemy.Skill) = (1, 10, 3);
             w.Factions[sk].Warlord = lead.Leader.Id;
             var warlord = lead.Leader;
+            string refugeLeader = w.FullName(refuge.Leader);
+            long seq = w.Events.Count > 0 ? w.Events[^1].Seq : -1;
             for (int k = 0; k < 40 && lead.Alive; k++) w.Tick(0.25f, rel);
             if (!lead.Alive) routs++;
-            if (refuge.Leader == warlord) escapes++;
+            var news = w.Events.Where(e => e.Seq > seq).ToList();
+            if (refuge.Leader == warlord)
+            {
+                escapes++;
+                // Mazal on #7: the band's end names the leader it had, not a leader made up after he rode out ...
+                Assert.Contains(news, e => e.Key == "wiped_by" && e.Args[0] == w.FullName(warlord));
+                // ... and the refuge's own leader is not dropped without a word
+                Assert.Contains(news, e => e.Key == "leader_gave_way" && e.Args[0] == refugeLeader && e.Args[2] == w.FullName(warlord));
+            }
+            else if (!lead.Alive)
+                Assert.DoesNotContain(news, e => e.Key == "leader_gave_way");
             foreach (var b in new[] { lead, refuge, enemy }) if (b.Alive) w.Kill(b);
         }
 

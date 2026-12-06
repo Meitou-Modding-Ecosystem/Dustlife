@@ -63,6 +63,8 @@ public sealed class RivalryLink(object? api, Func<int, int> gameFaction, Func<in
 
     /// <summary>Counters for the daily log line.</summary>
     public long Proposed, Won, Waited, Renewed, Released, Reclaimed, Dropped, Failed;
+    /// <summary>Near the player but besieging a town that isn't theirs: no claim held (Mazal on #7: a 3-10 day siege kept the slot).</summary>
+    public long SiegeSkipped;
 
     /// <summary>
     /// The grudge a band is proposed with: Rivalry Core's <c>HuntThreshold</c>, the least grudge a hunt needs, so a war band near the player
@@ -173,6 +175,7 @@ public sealed class RivalryLink(object? api, Func<int, int> gameFaction, Func<in
     public bool MayHandOver(World w, Band band)
     {
         if (!Concerns(band)) return true;                      // passing by: not aimed at the player
+        if (AimedElsewhere(w, band)) { SiegeSkipped++; return true; }   // besieging someone else's town: not aimed at the player either
         if (_state == null) return true;                       // Rivalry Core absent: Dustlife's own cap only
         try
         {
@@ -207,14 +210,22 @@ public sealed class RivalryLink(object? api, Func<int, int> gameFaction, Func<in
         if (_state == null || !Concerns(band)) return;
         try
         {
-            if (near) Hold(band);
-            else if (_claimed.Contains(band.Id)) Release(band);    // marched away from the player: no longer a party in their area
+            if (near && !AimedElsewhere(w, band)) Hold(band);
+            else if (_claimed.Contains(band.Id)) Release(band);    // marched away from the player, or settled into a siege that isn't theirs
+            else if (near) SiegeSkipped++;
         }
         catch (Exception)
         {
             Failed++;
         }
     }
+
+    /// <summary>
+    /// A band besieging a town the player doesn't hold is busy with that town for days: it shouldn't keep Rivalry Core's hostile-party slot
+    /// from the hunts and raids that are aimed at the player. A siege of the player's own town still holds it.
+    /// </summary>
+    public static bool AimedElsewhere(World w, Band band) =>
+        band.State == BandState.Siege && w.PlaceById(band.Target) is not { PlayerOwned: true };
 
     /// <summary>
     /// Renews a near squad's claim, or claims again for one that holds none (after a load, Dustlife's list is empty while Rivalry Core's saved
@@ -297,7 +308,7 @@ public sealed class RivalryLink(object? api, Func<int, int> gameFaction, Func<in
         string state = FormattableString.Invariant($"linked ({(HasQueue ? "queue" : "claims only")}), {HostileOut} hostile parties out, {rest}");
         string asked = FormattableString.Invariant($"Dustlife proposed {Proposed}, {Won} went, {Waited} waited, {Holding} holding a claim");
         string kept = FormattableString.Invariant(
-            $"{Renewed} renewals, {Reclaimed} claimed again, {Released} released, {Dropped} dropped wins, {Failed} failed");
+            $"{Renewed} renewals, {Reclaimed} claimed again, {Released} released, {Dropped} dropped wins, {SiegeSkipped} skipped while besieging others, {Failed} failed");
         return $"Rivalry Core: {state}; {asked}, {kept}";
     }
 }

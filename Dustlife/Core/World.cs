@@ -589,21 +589,24 @@ public sealed class World
 
         if (w.Size <= 0)
         {
+            string bandLeader = FullName(w.Leader);   // the band's own leader names its end, even when he rides out of it (Mazal on #7)
             if (Cfg.WarlordsSurvive && w.Leader.Id > 0 && Factions[w.Faction].Warlord == w.Leader.Id && Rng.Chance(0.75f)
                 && Bands.Where(o => o != w && o.Alive && o.Faction == w.Faction && !o.External).OrderByDescending(o => o.Power).ThenBy(o => o.Id).FirstOrDefault() is { } refuge)
             {
                 // the war host's leader rides out of the rout and takes command of the strongest band left (F1: commanders last)
+                string gaveWay = FullName(refuge.Leader);
                 refuge.Leader = w.Leader;
                 w.Leader = MakeLeader(w.Faction);
                 WarlordEscapes++;
                 Emit(EventType.Warlord, w.Faction, -1, -1, refuge.Pos, 1, "warlord_escaped", FullName(refuge.Leader), Factions[w.Faction].Name);
+                Emit(EventType.Info, w.Faction, -1, -1, refuge.Pos, 1, "leader_gave_way", gaveWay, Factions[w.Faction].Name, FullName(refuge.Leader));
             }
 
             Kill(w);
             if (killer != null)
-                Emit(EventType.Wiped, killer.Faction, w.Faction, -1, w.Pos, 1, "wiped_by", FullName(w.Leader), Factions[w.Faction].Name,
+                Emit(EventType.Wiped, killer.Faction, w.Faction, -1, w.Pos, 1, "wiped_by", bandLeader, Factions[w.Faction].Name,
                     Factions[killer.Faction].Name, Where(w.Pos));
-            else Emit(EventType.Wiped, -1, w.Faction, -1, w.Pos, 1, "wiped", FullName(w.Leader), Factions[w.Faction].Name, Where(w.Pos));
+            else Emit(EventType.Wiped, -1, w.Faction, -1, w.Pos, 1, "wiped", bandLeader, Factions[w.Faction].Name, Where(w.Pos));
             return;
         }
 

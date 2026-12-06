@@ -9,7 +9,7 @@ namespace Dustlife.Game;
 /// Dustlife's war news to The Wasteland Remembers' news board, so the towns near a fight talk about it. TWR's <c>WastelandApi</c> is
 /// read by reflection (TWR's <c>interop/MODDER_API.md</c>), so neither mod depends on the other: with TWR missing, too old or not ready,
 /// nothing is sent and nothing throws. A place goes by its node <c>town:&lt;placement id&gt;</c> (<c>ReportAtNode</c>, TWR's API 4),
-/// else by its name (<c>Report</c>, API 2). Sent: a place taken from another faction ("town-fell"), a siege given up ("siege-broken"), and
+/// else by its name (<c>Report</c>, API 2). Sent: a place taken from another faction ("town-fell"), a siege begun ("siege-began", with the besieger), a siege given up ("siege-broken"), and
 /// a march or raid on a place (with Dustlife's own line). Most falls come in two steps, the defenders overrun and the place settled by the
 /// winner a little later: that settling is sent as the fall when it comes within <see cref="FallHours"/> of the overrun and the settler is
 /// not the old holder. Not sent: the game's own town changes (TWR sees those itself), the overrun alone, empty places settled with no
@@ -182,7 +182,8 @@ public sealed class WastelandLink(Func<Type?>? find = null)
 
             tried++;
             var p = w.PlaceById(e.Place)!;
-            string faction = m.Kind == "town-fell" && taker >= 0 && taker < w.Factions.Count ? w.Factions[taker].Name : "";
+            // the taker of a fallen town, or the besieger of a siege (aaallleeeccc on #7: TWR's own siege-began line names who besieges)
+            string faction = m.Kind is "town-fell" or "siege-began" && taker >= 0 && taker < w.Factions.Count ? w.Factions[taker].Name : "";
             try
             {
                 bool ok = _atNode != null

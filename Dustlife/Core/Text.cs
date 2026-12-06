@@ -41,6 +41,7 @@ public sealed class Text
         ["war_truce"] = "{1} lays down its arms for a while: a truce.",
         ["war_renewed"] = "{1} takes up the war again.",
         ["warlord_escaped"] = "{1} rode out of the rout and took command of {2}'s strongest band.",
+        ["leader_gave_way"] = "{1} of {2} gave command of the band to {3}.",
         ["overrun"] = "The defenders of {1} ({2}) were overrun.",
         ["took"] = "{1} took {2} from {3}.",
         ["hold"] = "{1} now hold {2}.",
