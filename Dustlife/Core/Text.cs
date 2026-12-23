@@ -34,6 +34,7 @@ public sealed class Text
         ["warlord_new"] = "{1} now leads the war host of {2}.",
         ["warlord_succ"] = "With {1} gone, {2} now leads the war host of {3}.",
         ["siege_end"] = "{1} gave up the siege of {2}.",
+        ["siege_broken"] = "The siege of {2} by {1} was broken.",
         ["siege_begin"] = "{1} laid siege to {2} ({3}).",
         ["supply_sent"] = "{1} send supplies from {2} to the siege of {3}.",
         ["supply_lost"] = "{1} lost the supplies for their siege of {2}: they can't stay as long.",

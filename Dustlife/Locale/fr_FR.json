@@ -53,6 +53,7 @@
   "{1} now leads the war host of {2}.": "{1} mène désormais l'armée de guerre de {2}.",
   "With {1} gone, {2} now leads the war host of {3}.": "{1} disparu, c'est {2} qui mène désormais l'armée de guerre de {3}.",
   "{1} gave up the siege of {2}.": "{1} a renoncé au siège de {2}.",
+  "The siege of {2} by {1} was broken.": "Le siège de {2} par {1} a été brisé.",
   "{1} laid siege to {2} ({3}).": "{1} a assiégé {2} ({3}).",
   "{1} send supplies from {2} to the siege of {3}.": "{1} envoie du ravitaillement de {2} au siège de {3}.",
   "{1} lost the supplies for their siege of {2}: they can't stay as long.": "{1} a perdu le ravitaillement de son siège de {2} et ne pourra pas rester aussi longtemps.",

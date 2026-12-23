@@ -112,7 +112,7 @@ public sealed class WarStory
                 return;
             case EventType.Rout when e.Key == "siege_end" && place != null && _open.TryGetValue((e.B, e.Place), out var given):
                 // only when no band of that attacker still besieges the place
-                if (w.Bands.Any(b => b.Alive && b.Faction == e.B && b.State == BandState.Siege && b.Target == e.Place)) return;
+                if (w.Besieges(e.B, e.Place)) return;
                 Close((e.B, e.Place), given, Outcome.GivenUp, e.Time);
                 _lines.Add($"Day {Day(e.Time)}: {w.Say(e)}");
                 return;

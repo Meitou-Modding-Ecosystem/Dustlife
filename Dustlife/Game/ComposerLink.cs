@@ -67,7 +67,7 @@ public sealed class ComposerLink(Func<Type?>? find = null)
                 ("war.fall", e.Importance >= 3 ? 80.0 : 65.0, 18.0, 24.0),
             EventType.SiegeBegan =>
                 ("war.siege", e.Importance >= 2 ? 65.0 : 50.0, 24.0, 36.0),
-            EventType.Rout when e.Key == "siege_end" =>
+            EventType.Rout when e.Key is "siege_end" or "siege_broken" && !w.Besieged(e.Place) =>
                 ("war.siege_broken", 55.0, 12.0, 24.0),
             EventType.Invasion when e.Key is "march" or "raid" =>
                 ("war." + e.Key, e.Importance >= 3 ? 65.0 : e.Importance == 2 ? 55.0 : 45.0, 12.0, 24.0),
@@ -111,7 +111,7 @@ public sealed class ComposerLink(Func<Type?>? find = null)
 
             // End any active siege beat on this town when the siege breaks or the town falls
             if (_ended != null && _activeSieges.TryGetValue(e.Place, out var siegeId)
-                && (e.Type == EventType.Capture || (e.Type == EventType.Rout && e.Key == "siege_end")))
+                && (e.Type == EventType.Capture || (e.Type == EventType.Rout && e.Key is "siege_end" or "siege_broken" && !w.Besieged(e.Place))))
             {
                 try
                 {

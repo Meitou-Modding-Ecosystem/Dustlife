@@ -53,6 +53,7 @@
   "{1} now leads the war host of {2}.": "{1} теперь ведёт военную армию фракции {2}.",
   "With {1} gone, {2} now leads the war host of {3}.": "После гибели {1} военную армию фракции {3} ведёт {2}.",
   "{1} gave up the siege of {2}.": "Фракция {1} снимает осаду с {2}.",
+  "The siege of {2} by {1} was broken.": "Осада {2}, которую ведёт фракция {1}, прорвана.",
   "{1} laid siege to {2} ({3}).": "Фракция {1} осаждает {2} ({3}).",
   "{1} send supplies from {2} to the siege of {3}.": "Фракция {1} отправляет припасы из {2} к осаде {3}.",
   "{1} lost the supplies for their siege of {2}: they can't stay as long.": "Фракция {1} теряет припасы для осады {2} и не сможет стоять так долго.",

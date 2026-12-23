@@ -200,6 +200,17 @@ public sealed class World
         PlaceById(placeId) is { } p && b.State == BandState.Settled && Vector2.DistanceSquared(b.Pos, p.Pos) < Cfg.PlaceRadius * Cfg.PlaceRadius;
 
     /// <summary>
+    /// Whether a living band of this faction besieges the place now.
+    /// </summary>
+    public bool Besieges(int faction, int place) =>
+        Bands.Any(b => b.Alive && b.Faction == faction && b.State == BandState.Siege && b.Target == place);
+
+    /// <summary>
+    /// Whether anyone at all besieges the place now.
+    /// </summary>
+    public bool Besieged(int place) => Bands.Any(b => b.Alive && b.State == BandState.Siege && b.Target == place);
+
+    /// <summary>
     /// The places some living band is besieging now.
     /// </summary>
     public HashSet<int> BesiegedPlaces() => [.. Bands.Where(b => b.Alive && b.State == BandState.Siege && b.Target >= 0).Select(b => b.Target)];
