@@ -60,6 +60,28 @@ public class SupplyLinesTakeoverTests
         Assert.True(MockEconomyApi.FoodStock < 120.0);
     }
 
+    static class SwitchedApi
+    {
+        public const int Version = 4;
+        public static bool Active => true;
+        public static bool Enabled { get; set; } = true;
+        public static double Stock(string node, string good) => 0;
+        public static bool TryConsume(string node, string good, double amount, string reason) => false;
+    }
+
+    [Fact]
+    public void RunningFollowsSupplyLinesOwnSwitch()
+    {
+        var link = new SupplyLinesLink(() => typeof(SwitchedApi));
+        SwitchedApi.Enabled = true;
+        Assert.True(link.Running);
+        SwitchedApi.Enabled = false;                                        // its setting, or `supply off`
+        Assert.False(link.Running);
+        Assert.False(new SupplyLinesLink(() => null).Running);              // not installed
+        MockEconomyApi.Active = true;
+        Assert.True(new SupplyLinesLink(() => typeof(MockEconomyApi)).Running);   // an older one without Enabled
+    }
+
     sealed class FlatRelations : IRelations
     {
         public bool Hostile(int a, int b) => false;

@@ -12,7 +12,7 @@ namespace Dustlife.Game;
 public sealed class SupplyLinesLink(Func<Type?>? find = null) : IEconomySource
 {
     readonly Func<Type?> _find = find ?? FindApi;
-    PropertyInfo? _active;
+    PropertyInfo? _active, _enabled;
     MethodInfo? _stock, _tryConsume;
     bool _bound;
 
@@ -32,6 +32,7 @@ public sealed class SupplyLinesLink(Func<Type?>? find = null) : IEconomySource
         if (t == null) return false;
         if (t.GetField("Version", BindingFlags.Public | BindingFlags.Static)?.GetValue(null) is not int v || v < 1) return false;
         _active = t.GetProperty("Active", BindingFlags.Public | BindingFlags.Static);
+        _enabled = t.GetProperty("Enabled", BindingFlags.Public | BindingFlags.Static);   // 0.12.0; older ones only say Active
         _stock = t.GetMethod("Stock", BindingFlags.Public | BindingFlags.Static, [typeof(string), typeof(string)]);
         _tryConsume = t.GetMethod("TryConsume", BindingFlags.Public | BindingFlags.Static, [typeof(string), typeof(string), typeof(double), typeof(string)]);
         _bound = _active != null && _stock != null && _tryConsume != null;
@@ -44,6 +45,18 @@ public sealed class SupplyLinesLink(Func<Type?>? find = null) : IEconomySource
         {
             if (!Bind()) return false;
             try { return _active!.GetValue(null) is true; }
+            catch (Exception) { Failed++; return false; }
+        }
+    }
+
+    /// <summary>Whether Supply Lines is running in this world (its own switch and <c>supply off</c> included): it then rebuilds ruins itself.</summary>
+    public bool Running
+    {
+        get
+        {
+            if (!Active) return false;
+            if (_enabled == null) return true;
+            try { return _enabled.GetValue(null) is true; }
             catch (Exception) { Failed++; return false; }
         }
     }

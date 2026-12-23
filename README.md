@@ -1,7 +1,9 @@
 # Dustlife for Meitou
 
-> **Version 0.9.0** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
+> **Version 0.9.1** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
 >
+> - **0.9.1:** off-screen town takeovers are off by default (towns that already switched stay as they are); with PZA's Supply Lines running,
+>   Dustlife leaves mines, farms and ruins to its rebuilding from delivered materials and only repairs towns.
 > - **0.9.0:** war plans (an attack on a held town is planned 2 to 4 days ahead; the Shinobi Thieves sell the stolen orders, and holding them
 >   marks the attack on the World Map); sieges the player can change (supply columns feed the besiegers, food sold in the besieged town helps
 >   it hold out); a war band's squad near the player keeps marching to its goal. Seen working in headless runs on Meitou 0.44.0, not yet

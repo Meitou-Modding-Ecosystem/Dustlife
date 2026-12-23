@@ -126,6 +126,54 @@ public sealed class TownImpactTests
         Assert.Equal(1, impact.BuildingsRestored);
     }
 
+    [Theory]
+    [InlineData(PlaceKind.Base, false, true)]
+    [InlineData(PlaceKind.Base, true, true)]                     // Supply Lines never rebuilds towns: Dustlife still does
+    [InlineData(PlaceKind.Resource, false, true)]
+    [InlineData(PlaceKind.Resource, true, false)]
+    [InlineData(PlaceKind.Territory, false, true)]
+    [InlineData(PlaceKind.Territory, true, false)]
+    public void Leaves_ruins_to_Supply_Lines_but_still_repairs_towns(PlaceKind kind, bool supplyLines, bool repaired)
+    {
+        var w = new Core.World();
+        int hn = w.AddFaction("hn", "Holy Nation", false, false);
+        int place = w.AddPlace("p", "Place", Vector2.Zero, kind, 3, hn);
+        var host = new FakeImpactHost();
+        host.Registered.Add(10);
+        host.Buildings[10] = [new("b", IsGate: false, IsWall: false, IsShop: false, IsBar: false, Destroyed: true, Condition: 0f, CanRuin: true)];
+        var impact = new TownImpact(new TownImpactConfig { RestoreIntervalHours = 24, PeaceQuietHours = 0 });
+        var siteOf = new Dictionary<int, int> { [place] = 10 };
+
+        impact.Step(w, [], host, siteOf, [100], true, true, supplyLines);
+        w.Advance(30, new AlwaysPeaceful());
+        impact.Step(w, [], host, siteOf, [100], true, true, supplyLines);
+
+        Assert.Equal(repaired, host.RuinCalls.Contains(("b", false)));
+    }
+
+    [Fact]
+    public void A_repair_banked_before_Supply_Lines_came_waits_for_it()
+    {
+        var w = new Core.World();
+        int hn = w.AddFaction("hn", "Holy Nation", false, false);
+        int place = w.AddPlace("p", "Place", Vector2.Zero, PlaceKind.Territory, 1, hn);
+        var host = new FakeImpactHost();
+        host.Buildings[10] = [new("b", IsGate: false, IsWall: false, IsShop: false, IsBar: false, Destroyed: true, Condition: 0f, CanRuin: true)];
+        var impact = new TownImpact(new TownImpactConfig { RestoreIntervalHours = 24, PeaceQuietHours = 0 });
+        var siteOf = new Dictionary<int, int> { [place] = 10 };
+        impact.Step(w, [], host, siteOf, [100], true, true);
+        w.Advance(30, new AlwaysPeaceful());
+        impact.Step(w, [], host, siteOf, [100], true, true);     // banked: the place isn't loaded
+        Assert.Equal(1, impact.Wear["p"].PendingRestores);
+
+        host.Registered.Add(10);
+        impact.Step(w, [], host, siteOf, [100], true, true, ruinsRebuiltElsewhere: true);
+        Assert.Empty(host.RuinCalls);
+    }
+
+    [Fact]
+    public void Town_takeovers_are_off_until_the_player_turns_them_on() => Assert.False(new DustlifeSettings().TownTakeovers);
+
     [Fact]
     public void Vanilla_town_changed_event_does_not_stack_extra_ruins()
     {

@@ -56,7 +56,8 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
     {
         if (!settings.Enabled || admin?.Off == true || _failed) return;
         if (_war == null) Start(world);
-        if (_war != null && settings.TownTakeovers && _overrideHost != null && _siteOfPlace != null)
+        // Towns that already switched stay held even with takeovers off (the default since 0.9.1), or a 0.9.0 save's towns could flip back.
+        if (_war != null && _overrideHost != null && _siteOfPlace != null)
             _overrides.ReapplyHolds(_war, _overrideHost, _siteOfPlace);
     }
 
@@ -108,7 +109,7 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
 
         var fresh = DrainFreshEvents();
         if ((settings.TownDamage || settings.TownRestoration) && _impactHost != null && _siteOfPlace != null)
-            _impact.Step(_war, fresh, _impactHost, _siteOfPlace, _rel.GameIndex, settings.TownDamage, settings.TownRestoration);
+            _impact.Step(_war, fresh, _impactHost, _siteOfPlace, _rel.GameIndex, settings.TownDamage, settings.TownRestoration, _supply.Running);
         if (settings.TownTakeovers && _overrideHost != null && _siteOfPlace != null)
             _overrides.Step(_war, fresh, _overrideHost, _siteOfPlace, log);
 
@@ -134,7 +135,7 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
             : _squads.Summary(_host?.LastRefusal);
         log($"day {day}: {squads}");
         if (settings.WarPlans || settings.SiegeSupply) log($"day {day}: {PlansSummary()}");
-        if (settings.TownDamage || settings.TownRestoration) log($"day {day}: {_impact.Summary()}");
+        if (settings.TownDamage || settings.TownRestoration) log($"day {day}: {_impact.Summary()}{(settings.TownRestoration && _supply.Running ? "; Supply Lines rebuilds the ruins, Dustlife only repairs towns" : "")}");
         if (settings.TownTakeovers) log($"day {day}: {_overrides.Summary()}");
         if (_rivalry != null) log($"day {day}: {_rivalry.Summary(hours)}");
         else if (settings.RivalryLimits) log($"day {day}: Rivalry Core: {(rivalry == null ? "not loaded" : "linked once real squads start")} (Dustlife's own squad cap only)");
@@ -335,11 +336,11 @@ public sealed class DustlifeSettings
     [Setting("Siege damage and ruins", Hint = "Sieges and town falls damage and ruin buildings in the real world (never player-owned buildings).")]
     public bool TownDamage { get; set; } = true;
 
-    [Setting("Peacetime town restoration", Hint = "Factions holding a town peacefully gradually repair war damage and stand ruins back up.")]
+    [Setting("Peacetime town restoration", Hint = "Factions holding a town peacefully gradually repair war damage and stand ruins back up. With PZA's Supply Lines running, it rebuilds mines, farms and ruins from delivered materials instead, and Dustlife only repairs towns.")]
     public bool TownRestoration { get; set; } = true;
 
-    [Setting("Off-screen town takeovers", Hint = "When Dustlife conquers a town off screen, switch it to a matching faction override and rehome its defeated garrison.")]
-    public bool TownTakeovers { get; set; } = true;
+    [Setting("Off-screen town takeovers", Hint = "When Dustlife conquers a town off screen, switch it to a matching faction override and rehome its defeated garrison. This changes the town in your save for good (off by default).")]
+    public bool TownTakeovers { get; set; }
 
     [Setting("War plans", Hint = "Attacks on held towns are planned for two to four days. The Shinobi Thieves sell (or lose) copies of the orders: get one and the attack is marked on your map.")]
     public bool WarPlans { get; set; } = true;

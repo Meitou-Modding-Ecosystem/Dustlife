@@ -107,7 +107,8 @@ public sealed class TownImpact(TownImpactConfig? cfg = null)
 
     /// <summary>
     /// Advances war wear and peace restoration from <paramref name="war"/>'s current state and newly emitted events, then applies pending
-    /// changes to any registered towns via <paramref name="host"/>.
+    /// changes to any registered towns via <paramref name="host"/>. <paramref name="ruinsRebuiltElsewhere"/>: PZA's Supply Lines is running and
+    /// rebuilds resource sites and ruins from delivered materials, so Dustlife only repairs towns (<see cref="PlaceKind.Base"/>), which it doesn't.
     /// </summary>
     public void Step(
         Core.World war,
@@ -116,14 +117,15 @@ public sealed class TownImpact(TownImpactConfig? cfg = null)
         IReadOnlyDictionary<int, int> siteOfPlace,
         int[] gameFaction,
         bool damageEnabled,
-        bool restoreEnabled)
+        bool restoreEnabled,
+        bool ruinsRebuiltElsewhere = false)
     {
         double dt = _lastHours < 0 ? 0 : Math.Max(0, war.Now - _lastHours);
         _lastHours = war.Now;
 
         if (damageEnabled) RecordEvents(war, freshEvents);
-        if (dt > 0) Accumulate(war, dt, damageEnabled, restoreEnabled);
-        ApplyToLoaded(war, host, siteOfPlace, gameFaction, damageEnabled, restoreEnabled);
+        if (dt > 0) Accumulate(war, dt, damageEnabled, restoreEnabled, ruinsRebuiltElsewhere);
+        ApplyToLoaded(war, host, siteOfPlace, gameFaction, damageEnabled, restoreEnabled, ruinsRebuiltElsewhere);
     }
 
     void RecordEvents(Core.World war, IReadOnlyList<WorldEvent> events)
@@ -145,7 +147,10 @@ public sealed class TownImpact(TownImpactConfig? cfg = null)
         }
     }
 
-    void Accumulate(Core.World war, double dt, bool damageEnabled, bool restoreEnabled)
+    /// <summary>Whether Dustlife repairs <paramref name="p"/> itself in peacetime.</summary>
+    static bool Repairs(Place p, bool ruinsRebuiltElsewhere) => !ruinsRebuiltElsewhere || p.Kind == PlaceKind.Base;
+
+    void Accumulate(Core.World war, double dt, bool damageEnabled, bool restoreEnabled, bool ruinsRebuiltElsewhere)
     {
         var warfare = war.GetModule("warfare") as Warfare;
         var besieged = war.BesiegedPlaces();
@@ -166,7 +171,7 @@ public sealed class TownImpact(TownImpactConfig? cfg = null)
                 var attacker = war.Bands.FirstOrDefault(b => b.Alive && b.State == BandState.Siege && b.Target == p.Id);
                 if (attacker != null) wear.LastAttacker = attacker.Faction;
             }
-            else if (restoreEnabled && p.Owner >= 0 && p.Owner < war.Factions.Count && !war.Factions[p.Owner].Fauna)
+            else if (restoreEnabled && Repairs(p, ruinsRebuiltElsewhere) && p.Owner >= 0 && p.Owner < war.Factions.Count && !war.Factions[p.Owner].Fauna)
             {
                 if (war.Now - p.LastFight < Cfg.PeaceQuietHours) continue;
                 // Factions short on food or arms don't have spare capacity to rebuild.
@@ -204,7 +209,8 @@ public sealed class TownImpact(TownImpactConfig? cfg = null)
         IReadOnlyDictionary<int, int> siteOfPlace,
         int[] gameFaction,
         bool damageEnabled,
-        bool restoreEnabled)
+        bool restoreEnabled,
+        bool ruinsRebuiltElsewhere)
     {
         var besieged = war.BesiegedPlaces();
         foreach (var p in war.Places)
@@ -265,7 +271,7 @@ public sealed class TownImpact(TownImpactConfig? cfg = null)
                 }
             }
 
-            if (restoreEnabled && !besieged.Contains(p.Id) && wear.PendingRuins == 0 && wear.PendingRestores > 0)
+            if (restoreEnabled && Repairs(p, ruinsRebuiltElsewhere) && !besieged.Contains(p.Id) && wear.PendingRuins == 0 && wear.PendingRestores > 0)
             {
                 foreach (var b in OrderForRestore(buildings))
                 {
