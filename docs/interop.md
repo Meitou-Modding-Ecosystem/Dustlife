@@ -20,7 +20,7 @@ bool active = (bool)api!.GetProperty("Active")!.GetValue(null)!;
 | `SquadTagPrefix`, `IsDustlifeSquad(tag)` | Dustlife's squads in the game carry a `Platoon.ModTag` starting with `dustlife:`. Leave them out of rival pickers and hunter counts |
 
 News keys worth knowing: `took_<motive>` / `hold_<motive>` (a place taken, with its reason: doctrine, counter, retaliation, food, arms,
-lifeline, grievance, opportunity, settle, patrol), `took` / `hold` (no reason recorded), `march`, `claim`, `raid`, `siege_end`, `overrun`,
+lifeline, grievance, opportunity, settle, patrol), `took` / `hold` (no reason recorded), `march`, `claim`, `raid`, `siege_end`, `siege_broken`, `overrun`,
 `resurgence`, `town_changed` / `town_emptied` (the game changed a town), `battle`, `rout`, and since 0.9.0 `supply_sent` / `supply_lost` (a siege's
 supply column set out / was destroyed). A planned attack is not news: it stays secret until it marches (`march`).
 
@@ -33,7 +33,7 @@ place name (`Report`, API 2); source `dustlife`; at most 6 reports per world ste
 | Dustlife news | TWR kind | Weight |
 | --- | --- | --- |
 | `took` / `took_<motive>` (taken from another faction), or `hold_*` within 72 game hours of `overrun` by another faction than the old holder (most falls come in these two steps; 0.4.4) | `town-fell`, faction = the taker | 80 base, 65 resource point, 45 territory |
-| `siege_end` | `siege-broken` | 55 |
+| `siege_end` (given up) or `siege_broken` (the besiegers killed or driven off), once nobody besieges the place any more | `siege-broken` | 55 |
 | `march`, `raid` | `war-march`, `war-raid`, with Dustlife's line | as above |
 
 Not sent: `hold_*` (an empty place settled), `town_changed` / `town_emptied` (TWR sees the game's own town changes itself), and news with

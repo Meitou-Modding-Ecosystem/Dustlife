@@ -70,6 +70,48 @@ public sealed class PlansAndSupplyTests
     }
 
     [Fact]
+    public void A_siege_is_given_up_once_when_its_last_band_leaves()
+    {
+        // aaallleeeccc on 0.9.1: Stack got "siege broken" four times in a day and a half, one for each band
+        var s = New(supply: false);
+        var bands = new[] { Besiege(s), Besiege(s), Besiege(s) };
+        for (int i = 0; i < 3; i++) bands[i].StayUntil = 10 + 10 * i;
+        Hours(s, 25);
+        Assert.Equal(1, bands.Count(b => b.State == BandState.Siege));
+        Assert.DoesNotContain(s.W.Events, e => e.Key is "siege_end" or "siege_broken");
+        Hours(s, 10);
+        Assert.InRange(Assert.Single(s.W.Events, e => e.Key is "siege_end" or "siege_broken").Time, 30, 31);
+        Assert.Single(s.W.Events, e => e.Key == "siege_end");
+    }
+
+    [Fact]
+    public void A_siege_whose_besiegers_are_killed_is_told_as_broken_once()
+    {
+        var s = New(supply: false);
+        var (a, b) = (Besiege(s), Besiege(s));
+        Hours(s, 5);
+        s.W.Kill(a);
+        Hours(s, 5);
+        Assert.DoesNotContain(s.W.Events, e => e.Key == "siege_broken");
+        s.W.Kill(b);
+        Hours(s, 5);
+        var e = Assert.Single(s.W.Events, e => e.Key == "siege_broken");
+        Assert.Equal((s.Hn, s.Sk, s.Stack, "The siege of Stack by Shek was broken."), (e.A, e.B, e.Place, s.W.Say(e)));
+        Assert.DoesNotContain(s.W.Events, e => e.Key == "siege_end");
+    }
+
+    [Fact]
+    public void TWR_is_not_told_a_siege_is_over_while_another_faction_besieges_the_town()
+    {
+        var s = New(supply: false);
+        var b = Besiege(s);
+        var end = new WorldEvent(1, 0, EventType.Rout, s.Hn, 99, s.Stack, Vector2.Zero, 1, "siege_end", ["Bayan", "Stack"]);
+        Assert.Null(Dustlife.Game.WastelandLink.Map(s.W, end));
+        s.W.Kill(b);
+        Assert.Equal("siege-broken", Dustlife.Game.WastelandLink.Map(s.W, end)?.Kind);
+    }
+
+    [Fact]
     public void Without_plans_it_marches_the_same_day()
     {
         var s = New(plans: false, squinBands: 20);

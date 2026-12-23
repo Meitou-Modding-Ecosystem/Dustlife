@@ -53,6 +53,7 @@
   "{1} now leads the war host of {2}.": "{1}が{2}の軍勢を率いることになった。",
   "With {1} gone, {2} now leads the war host of {3}.": "{1}亡き後、{2}が{3}の軍勢を率いることになった。",
   "{1} gave up the siege of {2}.": "{1}は{2}の包囲を諦めた。",
+  "The siege of {2} by {1} was broken.": "{1}による{2}の包囲は破られた。",
   "{1} laid siege to {2} ({3}).": "{1}が{2}を包囲した（{3}）。",
   "{1} send supplies from {2} to the siege of {3}.": "{1}は{2}から{3}の包囲へ補給を送った。",
   "{1} lost the supplies for their siege of {2}: they can't stay as long.": "{1}は{2}包囲のための補給を失い、長くは留まれない。",

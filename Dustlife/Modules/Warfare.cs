@@ -376,6 +376,7 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
             // after the faction states above are rebuilt (restoring it before them lost it: WarRhythmTests caught that)
             foreach (var (id, wear, since, truce, ph, seen) in f1r)
                 if (id >= 0 && id < Fs.Count) (Fs[id].Weariness, Fs[id].PhaseSince, Fs[id].TruceEnds, Fs[id].Phase, Fs[id].LostSeen) = (wear, since, truce, ph, seen);
+            _sieges = null;
             _why.Clear();
             foreach (var (k, v) in why) if (Rekey(k, map) is { } nk) _why[nk] = v;
             _lostAt.Clear();
@@ -622,6 +623,7 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
     public void Tick(World w, float dt, IRelations rel)
     {
         Sync(w);
+        _sieges ??= SiegesNow(w);
         int maxBases = Math.Max(1, w.Factions.Count == 0 ? 1 : w.Factions.Max(f => f.Bases));
         foreach (var s in Fs) (s.Budget, s.Bands) = (0, 0);
         foreach (var p in w.Places)
@@ -1287,7 +1289,13 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
                 b.Target = b.Home;
                 if (w.PlaceById(b.Home) is { } h) b.TargetPos = h.Pos;
                 Fired.SiegesGivenUp++;
-                w.Emit(EventType.Rout, t.Owner, b.Faction, t.Id, b.Pos, 1, "siege_end", w.FullName(b.Leader), t.Name);
+                // each band's patience runs out on its own: the siege is given up when the last band of its faction leaves (aaallleeeccc: Stack got
+                // the news 4 times in a day and a half)
+                if (!w.Besieges(b.Faction, t.Id))
+                {
+                    _sieges?.Remove((b.Faction, t.Id));
+                    w.Emit(EventType.Rout, t.Owner, b.Faction, t.Id, b.Pos, 1, "siege_end", w.FullName(b.Leader), t.Name);
+                }
             }
 
             return true;
@@ -1437,5 +1445,7 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
             if (o >= 0) w.Emit(EventType.Capture, cand, o, p.Id, p.Pos, imp, took, w.Factions[cand].Name, p.Name, w.Factions[o].Name);
             else w.Emit(EventType.Capture, cand, -1, p.Id, p.Pos, imp, hold, w.Factions[cand].Name, p.Name);
         }
+
+        TellBrokenSieges(w);
     }
 }

@@ -107,6 +107,8 @@ if (motives)
     Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  expansion targets passed over for no motive: {Mean(r => r.NoMotive):0} a run"));
 }
 
+Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+    $"  siege news per run: {Mean(r => r.SiegeEnds):0.0} ends told, {Mean(r => r.SiegeEndsEarly):0.0} of them while others still besieged | {Mean(r => r.SiegeEndsUntold):0.0} sieges ended with no news"));
 return;
 
 RunResult Run(ulong s)
@@ -134,6 +136,7 @@ RunResult Run(ulong s)
     int[] lastHeld = [.. owner0];
     int os = w.Places.FindIndex(p => p.Name == "Okran's Shield");
     long lastSeq = 0;
+    var told = new HashSet<int>();                    // places the news last called besieged
     double clock = 0;
     var sw = System.Diagnostics.Stopwatch.StartNew();
     using var snaps = snapPath.Length > 0 && s == firstSeed ? new StreamWriter(snapPath) : null;
@@ -157,6 +160,15 @@ RunResult Run(ulong s)
             {
                 if (e.Seq <= lastSeq) continue;
                 lastSeq = e.Seq;
+                // sieges as the news tells them: every one begun should end once, and "over" only when nobody besieges the place any more
+                if (e.Type == EventType.SiegeBegan) told.Add(e.Place);
+                if (e.Type == EventType.Capture || e.Key == "overrun") told.Remove(e.Place);   // it fell
+                if (e.Key is "siege_end" or "siege_broken")
+                {
+                    r.SiegeEnds++;
+                    if (w.BesiegedPlaces().Contains(e.Place)) r.SiegeEndsEarly++;
+                    told.Remove(e.Place);
+                }
                 if (w.PlaceById(e.Place) is not { } n) continue;
                 // falsifiers, measured from what happened, not from the rule's own code; "took a UC place" = the UC held it last
                 int prevHeld = e.B >= 0 ? e.B : lastHeld[n.Id];
@@ -191,6 +203,8 @@ RunResult Run(ulong s)
                 if (n.Name == "Stack" && e.A == fSk && e.Type == EventType.Capture && r.StackFell == 0) r.StackFell = day;
             }
 
+            var besieged = w.BesiegedPlaces();
+            foreach (int id in told.Where(id => !besieged.Contains(id)).ToList()) { told.Remove(id); r.SiegeEndsUntold++; }
             foreach (var p in w.Places) if (p.Owner >= 0) lastHeld[p.Id] = p.Owner;
         }
 
@@ -272,6 +286,7 @@ void Scenario(World w)
 
 sealed class RunResult
 {
+    public int SiegeEnds, SiegeEndsEarly, SiegeEndsUntold;
     public ulong Seed;
     public (int Arcs, int Sieges, double SiegeDaysMedian, double FallShare, int Captures, int FlipBacks, double WarlordDaysMedian) Story;
     public int Exhaustions, Renewals;
