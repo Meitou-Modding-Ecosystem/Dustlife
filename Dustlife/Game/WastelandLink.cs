@@ -39,7 +39,8 @@ public sealed class WastelandLink(Func<Type?>? find = null)
     static Type? FindTwr() => AppDomain.CurrentDomain.GetAssemblies()
         .FirstOrDefault(a => a.GetName().Name == "LivingWastelandMeitou")?.GetType("LivingWasteland.MeitouMod.WastelandApi");
 
-    bool Bind()
+    /// <summary>Looks for TWR's API (also called by <see cref="LateBind"/> on its own clock, news or not).</summary>
+    public bool Bind()
     {
         if (_bound) return true;
         Type? t;

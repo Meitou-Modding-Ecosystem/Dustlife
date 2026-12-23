@@ -543,3 +543,7 @@ tests/out/
 
 # the Meitou release the fuzz harness builds against (PZA's Meitou UI fuzz kit reads it; machine-local)
 mod/local.props
+
+# the staged mod folder (mod/build.ps1)
+mod/out/
+mod/local.props

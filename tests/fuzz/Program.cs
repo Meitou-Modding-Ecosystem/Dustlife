@@ -13,9 +13,16 @@
 //                    change boss and say "not now" at random, with clock jumps: never an unknown, wounded or downed outlaw, never inside the
 //                    first 7 days of its boss (or before TWR's StrikableAfter), never twice in 30 days
 //   outlaw.read      OutlawLink.Read on damaged sections: only InvalidDataException, EndOfStreamException or IOException
+//   towns.watch      TownWatch.Poll on random version switches (same holder, another holder, a faction outside the war, back again): a
+//                    place changes hands and the news says so exactly when the new version's holder differs; a same-holder switch (Shark's
+//                    clan versions) changes nothing, sends no band away and says nothing; every switch is counted
 //   link.read        LinkSave.Read (both link sections after the war) on links holding an earlier load, with either section damaged: it never
 //                    throws; what it reports is what the links hold; a damaged overrun section keeps neither, a damaged outlaw section
 //                    keeps the overruns; two good sections keep 2 overruns and 3 times
+//   links.late       LateBind.Step (the TWR and Composer links bind on their own clock, news or not) with the other mod turning up at a
+//                    random hour or never, lookups that throw, clock jumps forward and back (loads): bound within the retry hour of the mod
+//                    being there on a steady clock, at once after the clock goes back, said exactly once, never looked up more than once
+//                    per retry hour of steady clock
 using System.Numerics;
 using Dustlife.Core;
 using Dustlife.Game;
@@ -28,7 +35,7 @@ static class Program
     [
         new("squads.handover", 3000, HandOver, fz =>
         {
-            foreach (var rule in new[] { "handed", "lost", "back.far", "back.goal", "back.refused", "loose", "held.again", "cooldown.kept" })
+            foreach (var rule in new[] { "handed", "lost", "done", "back.far", "back.goal", "back.refused", "loose", "held.again", "cooldown.kept" })
                 fz.Expect(fz.Counted(rule) > 0, $"rule '{rule}' never fired in {fz.Case} cases (a rule that never fires is a failed test)");
         }),
         new("save.read", 1500, SaveRead, fz => fz.Expect(fz.Counted("refused") > 0 && fz.Counted("loaded") > 0, "save.read never refused or never loaded")),
@@ -49,12 +56,126 @@ static class Program
             foreach (var rule in new[] { "exhausted", "truce", "renewed", "resting", "saved" })
                 fz.Expect(fz.Counted(rule) > 0, $"rule '{rule}' never fired in {fz.Case} cases (a rule that never fires is a failed test)");
         }),
+        new("towns.watch", 2000, TownsWatch, fz =>
+        {
+            foreach (var rule in new[] { "same", "moved", "emptied", "unchanged" })
+                fz.Expect(fz.Counted(rule) > 0, $"rule '{rule}' never fired in {fz.Case} cases (a rule that never fires is a failed test)");
+        }),
+        new("links.late", 20000, LinksLate, fz =>
+        {
+            foreach (var rule in new[] { "bound", "never", "threw", "back" })
+                fz.Expect(fz.Counted(rule) > 0, $"rule '{rule}' never fired in {fz.Case} cases (a rule that never fires is a failed test)");
+        }),
         new("siege.clock", 1500, SiegeClock, fz =>
         {
-            foreach (var rule in new[] { "invested", "starving", "ready", "lifted", "overrun", "heldfire", "stale" })
+            foreach (var rule in new[] { "invested", "starving", "ready", "lifted", "overrun", "heldfire", "stale", "fed", "boughtout", "columnsent", "columnin", "columnlost", "revealed" })
                 fz.Expect(fz.Counted(rule) > 0, $"rule '{rule}' never fired in {fz.Case} cases (a rule that never fires is a failed test)");
         }),
     ]);
+
+    // ------------------------------------------------------------------------------------------------------------------------ links.late
+
+    static void LinksLate(PzaFuzz fz)
+    {
+        var b = new LateBind();
+        double appears = fz.Chance(0.15) ? double.PositiveInfinity : fz.Range(0, 200);
+        if (double.IsPositiveInfinity(appears)) fz.Count("never");
+        double h = fz.Range(0, 50), lastTry = double.NegativeInfinity;
+        int said = 0, tries = 0;
+        bool thrown = false;
+        for (int i = 0, n = fz.Int(1, 400); i < n; i++)
+        {
+            bool wasBound = b.Bound;
+            bool back = fz.Chance(0.02);
+            h = back ? fz.Range(0, h) : h + (fz.Chance(0.05) ? fz.Range(0, 48) : fz.Range(0, 0.5));
+            double prevTry = lastTry;
+            if (back && h < prevTry) fz.Count("back");
+            bool throws = fz.Chance(0.05);
+            bool looked = false;
+            bool ok = b.Step(h, () =>
+            {
+                looked = true;
+                if (throws) { thrown = true; throw new InvalidOperationException("lookup broke"); }
+                return h >= appears;
+            });
+            if (looked)
+            {
+                tries++;
+                fz.Expect(h < lastTry || h - lastTry >= LateBind.RetryHours, $"looked again {h - lastTry:0.###} h after the last look (cap {LateBind.RetryHours})");
+                lastTry = h;
+            }
+
+            if (ok)
+            {
+                said++;
+                fz.Expect(h >= appears && !throws, $"said bound at {h:0.##} with the mod there from {appears:0.##}, throws {throws}");
+            }
+
+            bool should = h >= appears && !wasBound && !throws && (h < prevTry || h - prevTry >= LateBind.RetryHours);
+            fz.Expect(!should || looked, $"did not look at {h:0.##} though the mod was there and the retry hour had passed");
+            if (h < prevTry && !wasBound) fz.Expect(looked, $"the clock went back to {h:0.##} and it did not look again at once");
+        }
+
+        if (thrown) fz.Count("threw");
+        fz.Expect(said <= 1, $"said bound {said} times");
+        fz.Expect(said == (b.Bound ? 1 : 0), $"bound {b.Bound} but said {said} times");
+        fz.Expect(b.Tries == tries, $"Tries {b.Tries}, looked {tries} times");
+        if (b.Bound) fz.Count("bound");
+    }
+
+    // ----------------------------------------------------------------------------------------------------------------------- towns.watch
+
+    static readonly MapFaction[] WatchFactions =
+        [new("hn", "Holy Nation", false, false), new("sk", "Shek", false, false), new("beak", "Beak Things", true, false)];
+
+    static void TownsWatch(PzaFuzz fz)
+    {
+        var w = new World();
+        string[] keys = ["stack", "farm", "squin"];
+        GameMap.Build(w, WatchFactions,
+        [
+            new("stack", "Stack", Vector2.Zero, 2, "hn"), new("farm", "Holy Farm", new Vector2(20000, 0), 3, "hn"),
+            new("squin", "Squin", new Vector2(60000, 0), 2, "sk"),
+        ]);
+        w.AddModule(new Warfare(new WarfareConfig()));
+        w.StartNew();
+        var watch = new TownWatch();
+        var seen = new Dictionary<string, TownVersion> { ["stack"] = new("", "hn"), ["farm"] = new("", "hn"), ["squin"] = new("", "sk") };
+        watch.Prime(seen.Select(kv => (kv.Key, kv.Value)));
+        var rel = new Relations((0, 1));
+        string?[] holders = ["hn", "sk", "outsider", null];
+        long switches = 0;
+        for (int step = 0; step < 25; step++)
+        {
+            string key = keys[fz.Int(0, keys.Length - 1)];
+            var was = seen[key];
+            var now = new TownVersion(fz.Chance(0.5) ? was.Version + "x" : was.Version, holders[fz.Int(0, holders.Length - 1)]);
+            if (now == was) { fz.Count("unchanged"); continue; }
+            int id = w.FindPlace(key);
+            int ownerBefore = w.Places[id].Owner;
+            int want = now.Faction is null ? -1 : w.FindFaction(now.Faction);
+            int events = w.Events.Count;
+            int settled = w.Bands.Count(b => b.Alive && w.Settled(b, id));
+            var changed = watch.Poll(w, [(key, now)], rel);
+            seen[key] = now;
+            switches++;
+            fz.Expect(watch.Switches == switches, $"every switch is counted ({watch.Switches} of {switches})");
+            if (want == ownerBefore)
+            {
+                fz.Count("same");
+                fz.Expect(changed.Count == 0 && w.Places[id].Owner == ownerBefore && w.Events.Count == events
+                    && w.Bands.Count(b => b.Alive && w.Settled(b, id)) == settled,
+                    $"{key}: a new version held by the same faction changed nothing and said nothing");
+            }
+            else
+            {
+                fz.Count(want < 0 ? "emptied" : "moved");
+                fz.Expect(changed.SequenceEqual([id]) && w.Places[id].Owner == want, $"{key} went to {want} (holder {now.Faction})");
+                fz.Expect(w.Events.Skip(events).Count(e => e.Key is "town_changed" or "town_emptied") == 1, $"{key}: the news says it once");
+                fz.Expect(!w.Bands.Any(b => b.Alive && b.Faction != want && w.Settled(b, id)), $"{key}: no band of another faction stays settled");
+            }
+        }
+    }
 
     // ----------------------------------------------------------------------------------------------------------------------- war.rhythm
 
@@ -167,7 +288,8 @@ static class Program
         int stack = w.AddPlace("stack", "Stack", Vector2.Zero, kind, 3, hn);
         int squin = w.AddPlace("squin", "Squin", new Vector2(30000, 0), PlaceKind.Base, 3, sk);
         int teeth = w.AddPlace("teeth", "Bad Teeth", new Vector2(-30000, 0), PlaceKind.Base, 3, hn);   // a second Holy town: it can pick Stack while Stack stands empty
-        var war = new Warfare(new WarfareConfig { SeedGarrisons = false, Sieges = true, HoldHours = fz.Chance(0.5) ? fz.Int(1, 400) : 0 });
+        var war = new Warfare(new WarfareConfig { SeedGarrisons = false, Sieges = true, HoldHours = fz.Chance(0.5) ? fz.Int(1, 400) : 0,
+            SiegeSupply = fz.Bool(), PlanDaysMin = fz.Bool() ? 1 : 0, PlanDaysMax = 2 });
         w.AddModule(war);
         w.StartNew();
         var rel = new SiegeRel(hn, sk);
@@ -191,11 +313,26 @@ static class Program
             if (fz.Chance(0.003))                                                        // sieges must be able to outlast an endurance (3 to 15 days)
                 foreach (var b in w.Bands.Where(b => b.Alive && b.State == BandState.Siege).ToList()) { w.Kill(b); fz.Count("lifted"); }
 
+            if (fz.Chance(0.05))
+            {
+                double end0 = war.Ps[stack].Endurance, did = war.Feed(w, stack, fz.Range(-20000, 20000));
+                if (did != 0) fz.Count(did > 0 ? "fed" : "boughtout");
+                fz.Expect(Math.Abs(war.Ps[stack].Endurance - end0 - did) < 1e-6 && Math.Abs(war.Ps[stack].Fed) <= 240 + 1e-6, $"food: endurance {end0:0.0} -> {war.Ps[stack].Endurance:0.0} for {did:0.0} h, {war.Ps[stack].Fed:0.0} in all");
+                if (did > 0) lastPhase = Math.Min(lastPhase, war.Ps[stack].Phase);            // the only thing that sets a siege back
+            }
+
+            if (fz.Chance(0.1) && w.Bands.Find(b => b.Alive && b.Role == BandRole.Traveller) is { } column) { w.Kill(column); fz.Count("columnlost"); }
+            if (war.PlanForSale(w) != null && fz.Chance(0.1) && war.RevealPlan(w) is { Known: true }) fz.Count("revealed");
+            long sent0 = war.Fired.ColumnsSent, in0 = war.Fired.ColumnsIn;
             long seq = w.Events.Count == 0 ? -1 : w.Events[^1].Seq, ready0 = war.Fired.ReadyToFall;
             double hold0 = war.Ps[stack].HoldUntil;
             int owner0 = w.Places[stack].Owner;
             for (int q = 0; q < 4; q++) w.Tick(0.25f, rel);
 
+            fz.Count("columnsent", war.Fired.ColumnsSent - sent0);
+            fz.Count("columnin", war.Fired.ColumnsIn - in0);
+            fz.Expect(w.Bands.Count(b => b.Alive && b.Role == BandRole.Traveller && b.Target == stack && b.State == BandState.Moving) <= 1, "two supply columns for one siege");
+            foreach (var p in war.OpenPlans(w)) fz.Expect(war.Ps[p.From].InvTarget == p.Target || w.Places[p.From].Owner != p.Faction, "a plan without its attack");
             var s = war.Ps[stack];
             fz.Expect(s.Phase is >= 0 and <= 3, $"phase {s.Phase}");
             bool besieged = w.Places[stack].Owner >= 0 && w.Bands.Any(b => b.Alive && b.State == BandState.Siege && b.Target == stack);
@@ -441,7 +578,7 @@ static class Program
         w.StartNew();
         for (int i = fz.Int(1, 10); i > 0; i--)
         {
-            var b = w.FindBand(w.SpawnBand(fz.Bool() ? hn : sk, fz.Int(1, 3), fz.Bool() ? BandRole.Invader : BandRole.Patrol, Point(fz), "warfare"))!;
+            var b = w.FindBand(w.SpawnBand(fz.Bool() ? hn : sk, fz.Int(1, 3), fz.Pick(new[] { BandRole.Invader, BandRole.Patrol, BandRole.Traveller }), Point(fz), "warfare"))!;
             w.Send(b, fz.Pick(places), b.Role);
         }
 
@@ -471,6 +608,14 @@ static class Program
                 if (fz.Chance(0.01)) host.Squads.Remove(id);
             }
 
+            if (fz.Chance(0.03) && w.Bands.Count > 0)                                   // a supply column that delivered: gone, no loss
+            {
+                var done = fz.Pick(w.Bands);
+                w.Disband(done);
+                w.Bands.Remove(done);
+            }
+
+            long done0 = squads.Dismissed;
             long handed = squads.HandedOver, lost = squads.LostWithSquad, far = squads.GivenBackFar, goal = squads.GivenBackAtGoal,
                 refused = squads.GiveBackRefused, loose = squads.ReleasedLoaded, again = squads.HeldAgain;
             var before = squads.SquadOf.Keys.ToHashSet();
@@ -478,6 +623,7 @@ static class Program
 
             fz.Count("handed", squads.HandedOver - handed);
             fz.Count("lost", squads.LostWithSquad - lost);
+            fz.Count("done", squads.Dismissed - done0);
             fz.Count("back.far", squads.GivenBackFar - far);
             fz.Count("back.goal", squads.GivenBackAtGoal - goal);
             fz.Count("back.refused", squads.GiveBackRefused - refused);
@@ -517,7 +663,7 @@ static class Program
 
             if (!host.CanGiveBack) fz.Expect(squads.GivenBackFar + squads.GivenBackAtGoal == 0, "a squad given back where the game can't take one");
             if (!host.HoldStopsLoaded) fz.Expect(squads.ReleasedLoaded == 0, "API 3: a hold released");
-            fz.Expect(squads.HandedOver == squads.SquadOf.Count + squads.LostWithSquad + squads.GivenBackFar + squads.GivenBackAtGoal,
+            fz.Expect(squads.HandedOver == squads.SquadOf.Count + squads.LostWithSquad + squads.GivenBackFar + squads.GivenBackAtGoal + squads.Dismissed,
                 $"handed over {squads.HandedOver} != in the game {squads.SquadOf.Count} + lost {squads.LostWithSquad} + given back {squads.GivenBackFar + squads.GivenBackAtGoal}");
         }
     }
@@ -556,7 +702,8 @@ static class Program
         w.AddModule(new Economy(new EconomyConfig { CutRoads = true, Profiles = [new EconomyProfile { Faction = "st", PoolOf = "sk" }] }));
         w.AddModule(new Slavery());
         w.AddModule(new Fauna());
-        w.AddModule(new Warfare(new WarfareConfig { UseEconomy = true, ClaimsHold = true, MusterPatienceHours = 24, Motives = new MotiveConfig() }));
+        w.AddModule(new Warfare(new WarfareConfig { UseEconomy = true, ClaimsHold = true, MusterPatienceHours = 24, Motives = new MotiveConfig(), Sieges = true,
+            PlanDaysMin = 1, PlanDaysMax = 3, SiegeSupply = true }));
         return w;
     }
 

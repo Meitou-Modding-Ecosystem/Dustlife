@@ -70,7 +70,7 @@ public sealed class WarStory
         foreach (var (k, a) in _open.ToList())
         {
             // a siege whose besiegers are all gone, with no event for it, was broken (they fell in the fight at the line)
-            if (a.SiegeStart >= 0 && !w.Bands.Any(b => b.Alive && b.Faction == a.Attacker && (b.Target == a.Place || b.Home == a.Place)))
+            if (a.SiegeStart >= 0 && !w.Bands.Any(b => b.Alive && b.Faction == a.Attacker && b.Role != BandRole.Traveller && (b.Target == a.Place || b.Home == a.Place)))
             {
                 Close(k, a, Outcome.Broken, w.Now);
                 _lines.Add($"Day {Day(w.Now)}: the siege of {a.PlaceName} by {a.AttackerName} was broken.");

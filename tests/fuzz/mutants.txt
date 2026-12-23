@@ -179,3 +179,31 @@
 ===
                 if (false) (Fs[id].Weariness, Fs[id].PhaseSince, Fs[id].TruceEnds, Fs[id].Phase, Fs[id].LostSeen) = (wear, since, truce, ph, seen);
 >>>
+
+@@ DL-same-holder | DustlifeMeitou\Dustlife\Game\TownWatch.cs | towns.watch | a new version with the same holder is reported as a taking (Shark "taken by Swampers from Swampers")
+<<<
+        if (to == from) { SameHolder++; return false; }
+===
+        if (to == from) { SameHolder++; }
+>>>
+
+@@ DL-latebind-back | DustlifeMeitou\Dustlife\Game\LateBind.cs | links.late | after a load that turns the clock back, the link waits out the old retry hour (no look until the clock passes the old time)
+<<<
+        if (hours - _lastTry < RetryHours && hours >= _lastTry) return false;
+===
+        if (hours - _lastTry < RetryHours) return false;
+>>>
+
+@@ DL-latebind-spam | DustlifeMeitou\Dustlife\Game\LateBind.cs | links.late | an unbound link scans the assemblies on every step
+<<<
+        if (hours - _lastTry < RetryHours && hours >= _lastTry) return false;
+===
+        if (hours - _lastTry < 0 && hours >= _lastTry) return false;
+>>>
+
+@@ DL-latebind-saytwice | DustlifeMeitou\Dustlife\Game\LateBind.cs | links.late | a bound link looks and says "linked" again
+<<<
+        if (_bound) return false;
+===
+        if (_bound && Tries > 3) return false;
+>>>

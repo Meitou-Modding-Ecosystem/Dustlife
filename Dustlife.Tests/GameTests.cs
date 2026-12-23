@@ -103,6 +103,30 @@ public sealed class GameTests
     }
 
     [Fact]
+    public void A_new_version_with_the_same_holder_changes_nothing_and_says_nothing()
+    {
+        // Shark: every clan version is held by the Swampers, so a switch is not a taking (the false "taken from itself" line)
+        var (w, watch, rel) = Watched();
+        int stack = w.FindPlace("stack");
+        int bands = w.Bands.Count(b => b.Faction == 0 && w.Settled(b, stack));
+        int events = w.Events.Count;
+
+        var changed = watch.Poll(w, [("stack", new TownVersion("stack_other_boss", "hn"))], rel);
+
+        Assert.Empty(changed);
+        Assert.Equal(0, w.Places[stack].Owner);
+        Assert.Equal(bands, w.Bands.Count(b => b.Faction == 0 && w.Settled(b, stack)));
+        Assert.Equal(events, w.Events.Count);
+        Assert.DoesNotContain(w.Events, x => x.Key == "town_changed");
+        Assert.Equal(1, watch.Switches);
+        Assert.Equal(1, watch.SameHolder);
+
+        watch.Poll(w, [("stack", new TownVersion("stack_shek", "sk"))], rel);                  // a real change still counts
+        Assert.Equal(1, w.Places[stack].Owner);
+        Assert.Contains(w.Events, x => x.Key == "town_changed");
+    }
+
+    [Fact]
     public void A_town_given_to_a_faction_outside_the_war_is_emptied_and_a_band_with_nowhere_to_go_breaks_up()
     {
         var (w, watch, rel) = Watched();

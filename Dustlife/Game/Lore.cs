@@ -53,11 +53,14 @@ public static class Lore
     public const float GameSpeed = 4909;
 
     /// <summary>
-    /// The war's settings. <paramref name="motives"/> adds the motive rules (off: the reference's targets).
+    /// The war's settings. <paramref name="motives"/> adds the motive rules (off: the reference's targets), <paramref name="plans"/>
+    /// the days of planning before an attack, <paramref name="supply"/> the sieges' supply columns and food.
     /// </summary>
-    public static WarfareConfig War(bool motives, bool hub = false)
+    public static WarfareConfig War(bool motives, bool hub = false, bool plans = false, bool supply = false)
     {
         var cfg = BaseWar(motives);
+        if (plans) (cfg.PlanDaysMin, cfg.PlanDaysMax) = (2, 4);
+        cfg.SiegeSupply = supply;
         if (!hub) return cfg;
         cfg.Doctrines.First(d => d.Faction == Shek).Fronts.Add(HubFront(HolyNation));
         cfg.Doctrines.First(d => d.Faction == HolyNation).Fronts.Add(HubFront(Shek));

@@ -29,7 +29,7 @@ public static class GameSource
         w.AddModule(new Economy(Lore.Economy(settings.CutRoads)));
         w.AddModule(new Slavery());
         w.AddModule(new Fauna());
-        w.AddModule(new Warfare(Lore.War(settings.Motives, settings.HubTheatre)));
+        w.AddModule(new Warfare(Lore.War(settings.Motives, settings.HubTheatre, settings.WarPlans, settings.SiegeSupply)));
 
         var relations = data.Relations;
         int[] gameIndex = [.. w.Factions.Select(f => relations.IndexOf(f.Key))];
@@ -107,15 +107,29 @@ public static class GameSource
     }
 
     /// <summary>
-    /// Where the player's living characters stand (X/Z).
+    /// Every player clan's faction: the one player faction, plus each seat's on a Meitou that keeps a roster of players
+    /// (0.27.1 multiplayer: <c>World.Players.Seats[].Faction.Index</c>). Read by name, so the mod still loads on older releases.
     /// </summary>
-    public static IEnumerable<Vector2> PlayerPositions(Meitou.Simulation.World world, PopulationData data)
+    public static HashSet<int> PlayerFactions(object world, int player)
     {
-        int player = data.Relations.PlayerFaction;
+        HashSet<int> factions = [player];
+        if (Read(Read(world, "Players"), "Seats") is System.Collections.IEnumerable seats)
+            foreach (var seat in seats)
+                if (Read(Read(seat, "Faction"), "Index") is int index && index >= 0) factions.Add(index);
+        return factions;
+
+        static object? Read(object? from, string name) => from?.GetType().GetProperty(name)?.GetValue(from);
+    }
+
+    /// <summary>
+    /// Where the living characters of every player clan stand (X/Z), so bands come near each of them.
+    /// </summary>
+    public static IEnumerable<Vector2> PlayerPositions(Meitou.Simulation.World world, IReadOnlySet<int> factions)
+    {
         var table = world.Characters;
         for (int s = 0; s < table.HighWater; s++)
         {
-            if (!table.Next[s].Alive || table.Cold(s) is not { } c || c.Faction != player) continue;
+            if (!table.Next[s].Alive || table.Cold(s) is not { } c || !factions.Contains(c.Faction)) continue;
             var p = table.Next[s].Position;
             yield return new Vector2(p.X, p.Z);
         }

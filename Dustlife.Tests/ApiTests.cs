@@ -9,6 +9,7 @@ namespace Dustlife.Tests;
 /// <summary>
 /// The API for other mods, read the way another mod reads it: by reflection, plain types only, nothing throws.
 /// </summary>
+[Collection("api")]
 public sealed class ApiTests
 {
     static readonly Type Api = Type.GetType("Dustlife.DustlifeApi, Dustlife")!;

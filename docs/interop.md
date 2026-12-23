@@ -21,7 +21,8 @@ bool active = (bool)api!.GetProperty("Active")!.GetValue(null)!;
 
 News keys worth knowing: `took_<motive>` / `hold_<motive>` (a place taken, with its reason: doctrine, counter, retaliation, food, arms,
 lifeline, grievance, opportunity, settle, patrol), `took` / `hold` (no reason recorded), `march`, `claim`, `raid`, `siege_end`, `overrun`,
-`resurgence`, `town_changed` / `town_emptied` (the game changed a town), `battle`, `rout`.
+`resurgence`, `town_changed` / `town_emptied` (the game changed a town), `battle`, `rout`, and since 0.9.0 `supply_sent` / `supply_lost` (a siege's
+supply column set out / was destroyed). A planned attack is not news: it stays secret until it marches (`march`).
 
 ## Dustlife tells The Wasteland Remembers (0.4.2)
 

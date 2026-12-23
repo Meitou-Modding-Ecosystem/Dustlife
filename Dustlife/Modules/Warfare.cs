@@ -64,6 +64,22 @@ public sealed class WarfareConfig
     /// </summary>
     public bool Rhythm;
     public float WearinessHalfDays = 7, ExhaustedAt = 0.5f, RestedAt = 0.2f, MinExhaustedDays = 5, TruceDaysMin = 7, TruceDaysMax = 14;
+    /// <summary>&gt; 0: an attack on a held place is planned this many days before it marches (`Warfare.Plans.cs`). 0 = it marches within hours.</summary>
+    public float PlanDaysMin, PlanDaysMax;
+    /// <summary>
+    /// Besiegers are supplied by columns and a besieged town by what is brought in (`Warfare.Supply.cs`; needs <see cref="Sieges"/>): the first
+    /// column leaves after <see cref="SupplyFirstHours"/>, the next <see cref="SupplyEveryHours"/> after the last arrived or was lost, at most
+    /// <see cref="SupplyMaxColumns"/> arrive; each lets the besiegers stay <see cref="SupplyStayHours"/> longer, a lost one leaves them
+    /// <see cref="SupplyLostKeeps"/> of the time they had left.
+    /// </summary>
+    public bool SiegeSupply;
+    public float SupplyFirstHours = 24, SupplyEveryHours = 48, SupplyStayHours = 12, SupplyLostKeeps = 0.4f;
+    public int SupplyMaxColumns = 3;
+    /// <summary>A besieged place eats this many nutrition points a day for each man of its garrison and each of its townsfolk (per band cap).</summary>
+    public float RationsPerManDay = 20;
+    public int FeedTownsfolk = 10;
+    /// <summary>Trade adds at most this many days to a siege, and takes at most this many.</summary>
+    public float FeedMaxDays = 10, FeedMinDays = 5;
 }
 
 /// <summary>F1: where a faction is in its war's rhythm.</summary>
@@ -74,7 +90,7 @@ public enum WarPhase { Offensive, Exhausted, Truce }
 /// place, and the lore doctrines with their border wars. Ported from the reference (port steps 2b and 2c); its economy hooks come with
 /// the economy step.
 /// </summary>
-public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
+public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
 {
     /// <summary>A place's war state.</summary>
     public sealed class PlaceState
@@ -93,6 +109,14 @@ public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
         public int Phase;
         /// <summary>F1: nobody targets the place before this game hour.</summary>
         public double HoldUntil = -1;
+        /// <summary>The attack it plans (-1 = none), the earliest hour it marches, and whether the player knows.</summary>
+        public int PlanTarget = -1;
+        public double PlanMarchAt = -1;
+        public bool PlanKnown;
+        /// <summary>Under siege: the besiegers' supply column on the road (a band id, 0 = none), when the next leaves, how many came through and
+        /// were lost, and the hours trade added to its endurance.</summary>
+        public int Column, ColumnsIn, ColumnsLost;
+        public double NextColumn = -1, Fed;
     }
 
     /// <summary>A faction's war state.</summary>
@@ -125,6 +149,10 @@ public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
         public long Invested, Starving, ReadyToFall, HeldFire, Held, CutOff;
         /// <summary>F1 rhythm: wars worn out, truces made, wars renewed, offensives and raids not started while resting.</summary>
         public long Exhausted, Truces, Renewed, Resting;
+        /// <summary>War plans made, marched, called off, and known to the player.</summary>
+        public long PlansMade, PlansMarched, PlansCalledOff, PlansRevealed;
+        /// <summary>Supply columns sent, arrived, lost, not sent (no food, no town to send from); food brought in, bought out, phases set back.</summary>
+        public long ColumnsSent, ColumnsIn, ColumnsLost, ColumnsNoFood, ColumnsNoSource, Fed, BoughtOut, FedBack;
     }
 
     public WarfareConfig Cfg { get; } = cfg;
@@ -248,6 +276,14 @@ public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
         foreach (var s in Ps) { w.Write(s.Invested); w.Write(s.Endurance); w.Write(s.Phase); w.Write(s.HoldUntil); }
         w.Write(Fs.Count);
         foreach (var f in Fs) { w.Write(f.Weariness); w.Write(f.PhaseSince); w.Write(f.TruceEnds); w.Write((int)f.Phase); w.Write(f.LostSeen); }
+
+        // 0.9.0 (appended the same way)
+        w.Write(Ps.Count);
+        foreach (var s in Ps)
+        {
+            w.Write(s.PlanTarget); w.Write(s.PlanMarchAt); w.Write(s.PlanKnown);
+            w.Write(s.Column); w.Write(s.ColumnsIn); w.Write(s.ColumnsLost); w.Write(s.NextColumn); w.Write(s.Fed);
+        }
     }
 
     public Action Load(BinaryReader r, SaveMap map)
@@ -308,11 +344,34 @@ public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
             }
         }
 
+        var plans = new List<(int Id, PlaceState S)>();
+        if (r.BaseStream.Position < r.BaseStream.Length)
+        {
+            int n3 = WorldSave.Count(r);
+            for (int i = 0; i < n3; i++)
+            {
+                var s = new PlaceState
+                {
+                    PlanTarget = map.Place(r.ReadInt32()), PlanMarchAt = WorldSave.FinD(r), PlanKnown = r.ReadBoolean(), Column = r.ReadInt32(),
+                    ColumnsIn = r.ReadInt32(), ColumnsLost = r.ReadInt32(), NextColumn = WorldSave.FinD(r), Fed = WorldSave.FinD(r),
+                };
+                if (s.Column < 0 || s.ColumnsIn < 0 || s.ColumnsLost < 0) throw new InvalidDataException("bad siege supply");
+                plans.Add((map.Place(i), s));
+            }
+        }
+
         return () =>
         {
             foreach (var (id, s) in ps) { if (id < 0) continue; while (Ps.Count <= id) Ps.Add(new PlaceState()); Ps[id] = s; }
             foreach (var (id, inv, end, phase, hold) in f1)
                 if (id >= 0 && id < Ps.Count) (Ps[id].Invested, Ps[id].Endurance, Ps[id].Phase, Ps[id].HoldUntil) = (inv, end, phase, hold);
+            foreach (var (id, s) in plans)
+                if (id >= 0 && id < Ps.Count)
+                {
+                    var p = Ps[id];
+                    (p.PlanTarget, p.PlanMarchAt, p.PlanKnown) = (s.PlanTarget, s.PlanMarchAt, s.PlanKnown);
+                    (p.Column, p.ColumnsIn, p.ColumnsLost, p.NextColumn, p.Fed) = (s.Column, s.ColumnsIn, s.ColumnsLost, s.NextColumn, s.Fed);
+                }
             foreach (var (id, f) in fs) { if (id < 0) continue; while (Fs.Count <= id) Fs.Add(new FactionState()); Fs[id] = f; }
             // after the faction states above are rebuilt (restoring it before them lost it: WarRhythmTests caught that)
             foreach (var (id, wear, since, truce, ph, seen) in f1r)
@@ -373,7 +432,7 @@ public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
     {
         // an invader marching on the place holds fire too: it invests the place, it doesn't storm it on arrival (seen in the balance runs:
         // bands walking in one by one fought the garrison piecemeal and the siege was "broken at its walls" within a day or two)
-        bool investing = besieger.State == BandState.Siege || (besieger.State == BandState.Moving && besieger.Role == BandRole.Invader);
+        bool investing = besieger.State == BandState.Siege || (besieger.State == BandState.Moving && besieger.Role is BandRole.Invader or BandRole.Traveller);
         if (!Mine(besieger) || !investing || w.PlaceById(besieger.Target) is not { } t) return false;
         return other.Faction == t.Owner && w.Settled(other, t.Id) && t.Id < Ps.Count && Ps[t.Id].Phase < 3;
     }
@@ -535,7 +594,7 @@ public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
             Fired.Skilled++;
         }
 
-        if (Cfg.UseEconomy && Economy.Of(w) is { } e) e.PayRaise(w, b.Faction, b.Size);
+        if (Cfg.UseEconomy && Economy.Of(w) is { } e) e.PayRaise(w, b.Faction, b.Size, b.Home);
     }
 
     // ------------------------------------------------------------------ seed and tick
@@ -599,6 +658,7 @@ public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
             BaseUpdate(w, p, rel);
         }
 
+        if (Plans) SweepPlans(w);
         Resurgence(w, rel);
         RaidParties(w, rel);
     }
@@ -942,6 +1002,8 @@ public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
             foreach (int t in s.Targets)
             {
                 if (t < 0 || !InScope(w, t) || w.CountHeadingTo(t, f) >= n.Cap) continue;
+                // a plan must not go on against a place that is ours or a friend's by now (the target list is only cleaned every few hours)
+                if (Plans && w.Places[t].Owner is >= 0 and var now && (now == f || !w.Hostile(f, now, rel))) continue;
                 if (Held(w, w.Places[t])) { Fired.Held++; continue; }
                 s.InvTarget = t;
                 s.InvSize = Math.Clamp((int)(w.Places[t].Cap * Fs[f].InvasionFactor * (0.5f + 0.5f * n.Aggression) + 0.5f), 1, 16);
@@ -957,6 +1019,8 @@ public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
         int fk = FrontOf(w, doc, gt);
         var fr = fk >= 0 ? doc!.Fronts[fk] : null;
         bool border = IsBorder(w, doc, gt);
+        // a planned attack has its faction's turn already (taken when it was planned), and waits for a better day where an unplanned one is dropped
+        bool planned = s.PlanTarget >= 0 && s.PlanTarget == s.InvTarget;
         if (!border && Easing(w, doc))
         {
             Fired.Eased++;                                                   // keeps the buffer: no main-war invasion
@@ -967,18 +1031,18 @@ public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
         if (border && fr!.WeakBelow > 0 && gt.Owner >= 0 && w.SettledPower(gt.Id, gt.Owner) >= fr.WeakBelow)
         {
             Fired.FrontWait++;                                               // the border war stays low-intensity
-            Drop(s, true);
+            if (!planned) Drop(s, true);
             return;
         }
 
-        if (border && fr!.EveryHours > 0 && w.Now < Fs[f].NextFront[fk])
+        if (!planned && border && fr!.EveryHours > 0 && w.Now < Fs[f].NextFront[fk])
         {
             Fired.FrontPaced++;                                              // one border attack at a time: the war smoulders
             Drop(s, true);
             return;
         }
 
-        if (!border && doc is { WarEveryHours: > 0 } && gt.Owner >= 0 && w.Now < Fs[f].NextWar)
+        if (!planned && !border && doc is { WarEveryHours: > 0 } && gt.Owner >= 0 && w.Now < Fs[f].NextWar)
         {
             Fired.WarPaced++;                                                // one assault at a time for the whole faction
             Drop(s, true);
@@ -988,7 +1052,7 @@ public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
         if (!border && doc is { WeakBelow: > 0 } && gt.Owner >= 0 && w.SettledPower(gt.Id, gt.Owner) >= doc.WeakBelow)
         {
             Fired.WeakWait++;                                                // the defenders are still strong: wait
-            Drop(s, true);
+            if (!planned) Drop(s, true);
             return;
         }
 
@@ -1026,22 +1090,30 @@ public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
         if (cunning > 0.7f && defPow > sendPow * 1.3f)
         {
             // a cunning captain refuses a hopeless attack and waits for more men
+            Fired.CunningWaits++;
+            if (planned) return;
             s.InvReadySince = w.Now;
             if (s.InvSize < 16) s.InvSize++;
-            Fired.CunningWaits++;
             return;
         }
 
         if (doc is { OddsAbove: > 0 } && defPow > 0 && sendPow < defPow * doc.OddsAbove)
         {
             Fired.OddsWait++;                                                // the odds are bad: try the other target next
-            Drop(s, true);
+            if (!planned) Drop(s, true);
             return;
         }
 
+        if (planned && w.Now < s.PlanMarchAt) return;
+        bool plan = Plans && gt.Owner >= 0 && !planned;                      // everything is ready: it is planned now and marches in some days
         string leader = w.FullName(ready[0].Leader);
-        if (!border && doc is { WarEveryHours: > 0 } && gt.Owner >= 0) Fs[f].NextWar = w.Now + doc.WarEveryHours * w.Rng.Range(0.75f, 1.25f);
-        if (border && fr!.EveryHours > 0) Fs[f].NextFront[fk] = w.Now + fr.EveryHours * w.Rng.Range(0.75f, 1.25f);
+        if (!planned)
+        {
+            if (!border && doc is { WarEveryHours: > 0 } && gt.Owner >= 0) Fs[f].NextWar = w.Now + doc.WarEveryHours * w.Rng.Range(0.75f, 1.25f);
+            if (border && fr!.EveryHours > 0) Fs[f].NextFront[fk] = w.Now + fr.EveryHours * w.Rng.Range(0.75f, 1.25f);
+        }
+
+        if (plan) { OpenPlan(w, s); return; }
         if (border && fr!.Raids) Fired.Raids++;
         for (int k = 0; k < send; k++) w.Send(ready[k], gt.Id, BandRole.Invader);
         if (gt.Owner >= 0)
@@ -1057,6 +1129,7 @@ public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
                 gt.Name);
         }
 
+        EndPlan(w, n.Id, true);
         Drop(s, false);
     }
 
@@ -1173,6 +1246,7 @@ public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
     public bool OnArrive(World w, Band b, IRelations rel)
     {
         if (!Mine(b)) return false;
+        if (b.Role == BandRole.Traveller) { ColumnArrives(w, b); return true; }
         if (w.PlaceById(b.Target) is { Owner: >= 0 } t && w.Hostile(b.Faction, t.Owner, rel))
         {
             float dd = Vector2.Distance(b.Pos, t.Pos);
@@ -1195,6 +1269,7 @@ public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
     public bool Think(World w, Band b, IRelations rel)
     {
         if (!Mine(b)) return false;
+        if (b.Role == BandRole.Traveller) { w.Disband(b); return true; }        // a column back home, or with nowhere to go
 
         if (b.State == BandState.Siege)
         {
@@ -1299,6 +1374,7 @@ public sealed class Warfare(WarfareConfig cfg) : IModule, ISavedModule
             if (p.Owner >= 0 && !FactionInScope(w, p.Owner) && Cfg.FactionKeys.Count > 0) continue;   // not this front's place
             var s = Ps[p.Id];
             if (Cfg.Sieges) SiegeClock(w, p, s, besieged.Contains(p.Id));
+            if (Cfg.Sieges && Cfg.SiegeSupply) SupplyClock(w, p, s, rel);
             settled.Clear();
             var here = w.Bands.Where(b => b.Alive && !w.Factions[b.Faction].Fauna && w.Settled(b, p.Id)).ToList();
             foreach (var b in here) settled[b.Faction] = settled.GetValueOrDefault(b.Faction) + 1;

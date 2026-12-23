@@ -1,5 +1,7 @@
 // Dustlife (A-Life for Kenshi) for Meitou. Author: PZA. Licence: GPLv3 or later.
 using System.Reflection;
+using System.Runtime.Loader;
+using Dustlife.Game;
 using Meitou.Modding;
 using Meitou.Simulation;
 using Meitou.Simulation.Population;
@@ -35,6 +37,27 @@ public sealed class DustlifeMod : IMod
         // Rivalry Core is optional and read by reflection (RivalryLink): its entry as a plain object, no Rivalry types named here
         object? rivalry = context.HasDependency(RivalryId) ? context.Dependency<object>(RivalryId) : null;
         context.Log(rivalry == null ? "Rivalry Core not loaded: Dustlife's own squad cap only" : "Rivalry Core found: war bands hostile to the player join its limits");
-        context.AddSystem(SystemName, b => new DustlifeSystem(b.Data, b.Find<PopulationSystem>(), settings, context.Log, rivalry), SystemAnchor.End);
+        var admin = new PzaSwitch();
+        context.AddSystem("admin", _ => { admin.Off = false; return admin; }, SystemAnchor.End);
+        context.AddSystem(SystemName, b => new DustlifeSystem(b.Data, b.Find<PopulationSystem>(), settings, context.Log, rivalry, admin), SystemAnchor.End);
+        context.AddUi(new DustlifeMapUi($"{context.Id}.map", settings));
+
+        if (!PzaAdmin.AddConsole(context, DustlifeSystem.AdminUsage, "Dustlife's war: status and admin commands",
+                call => PzaAdmin.Console(call, DustlifeSystem.AdminSubcommands, DustlifeSystem.AdminHelp, () => DustlifeSystem.LocalStatus(version, call.Tick))))
+            context.Log("console: this Meitou has no mod console commands (0.25.0 adds them)");
+        if (context.GetType().GetMethod("RegisterCommand") is not null)
+        {
+            try { RegisterNet(context); }
+            catch (Exception e) when (e is not OutOfMemoryException) { context.Log($"multiplayer: admins can't reach Dustlife on a server ({e.Message})"); }
+        }
+        else context.Log("multiplayer: this Meitou has no networked mod API; admin commands work in single player only");
+    }
+
+    /// <summary>Dustlife.Net.dll (in this mod's folder, built against a Meitou with the API) does the registering. It references this
+    /// assembly, so it is loaded by name into this mod's load context.</summary>
+    static void RegisterNet(ModContext context)
+    {
+        var net = AssemblyLoadContext.GetLoadContext(typeof(DustlifeMod).Assembly)!.LoadFromAssemblyName(new AssemblyName("Dustlife.Net"));
+        net.GetType("Dustlife.Net.Hook", throwOnError: true)!.GetMethod("Register")!.Invoke(null, [context]);
     }
 }

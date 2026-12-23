@@ -30,6 +30,7 @@ public static class DustlifeApi
     internal static long NewWorld()
     {
         s_war = null;
+        DustlifeView.Publish(null);
         return ++s_generation;
     }
 

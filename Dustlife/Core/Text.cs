@@ -35,6 +35,8 @@ public sealed class Text
         ["warlord_succ"] = "With {1} gone, {2} now leads the war host of {3}.",
         ["siege_end"] = "{1} gave up the siege of {2}.",
         ["siege_begin"] = "{1} laid siege to {2} ({3}).",
+        ["supply_sent"] = "{1} send supplies from {2} to the siege of {3}.",
+        ["supply_lost"] = "{1} lost the supplies for their siege of {2}: they can't stay as long.",
         ["siege_starving"] = "{1} is starving under the siege; {2} hold on.",
         ["siege_ready"] = "{1} is ready to fall: {2} can't hold much longer.",
         ["war_exhausted"] = "{1} is worn out by the war: no new offensives for now.",

@@ -38,6 +38,13 @@ public interface ISquadHost
     /// </summary>
     bool HoldStopsLoaded => false;
 
+    /// <summary>
+    /// Orders a loaded squad's members a short leg toward the goal; false when it is fighting or nobody can walk. A hold and its goal move a
+    /// squad only off screen: once loaded, its members follow their own patrol routine and never get where the band is going (seen in the
+    /// 2026-12-23 run: a supply column hung about 17 hours short of its siege).
+    /// </summary>
+    bool March(int squad, Vector2 goal) => false;
+
     /// <summary>Holds or releases the squad (a release lets its members' own minds run while loaded).</summary>
     void SetHeld(int squad, bool held) { }
 }
@@ -75,6 +82,8 @@ public sealed class Squads(SquadConfig cfg)
 {
     public const string TagPrefix = "dustlife:";
     readonly Dictionary<int, int> _squadOf = [];
+    /// <summary>The handed-over bands themselves: one that finishes its job is gone from the world before the gate hears of it.</summary>
+    readonly Dictionary<int, Band> _bands = [];
     readonly Dictionary<int, Vector2> _goalOf = [];
     readonly Dictionary<int, int> _farFor = [];
     readonly Dictionary<int, long> _cooldownUntil = [];
@@ -91,12 +100,23 @@ public sealed class Squads(SquadConfig cfg)
     /// <summary>Bands handed over, bands lost with their squad, squads found again after a load (a rule that never fires is a failed test).</summary>
     public long HandedOver, LostWithSquad, Relinked;
 
+    /// <summary>Squads whose band finished its job (a supply column that delivered).</summary>
+    public long Dismissed;
+
     /// <summary>Squads given back to Dustlife: far from the player, or at their goal unseen; and the game refusing one.</summary>
     public long GivenBackFar, GivenBackAtGoal, GiveBackRefused;
+
+    /// <summary>Platoon lifecycle notices received through <c>IPlatoonObserver</c>.</summary>
+    public long ArrivedNotices, RemovedNotices;
 
     /// <summary>Loaded squads released so their own minds run (API 1 and 2 only), and held again once unloaded.</summary>
     public long ReleasedLoaded, HeldAgain;
     readonly HashSet<int> _released = [];
+    readonly HashSet<int> _walked = [];
+
+    /// <summary>Legs ordered to loaded squads.</summary>
+    public long Marched;
+    readonly HashSet<int> _arrived = [];
 
     /// <summary>Whether the game could take squads back at the last sync.</summary>
     public bool CanGiveBack;
@@ -144,6 +164,7 @@ public sealed class Squads(SquadConfig cfg)
             if (w.FindBand(band) is { Alive: true, External: true } b)
             {
                 _squadOf[b.Id] = squad;
+                _bands[b.Id] = b;
                 _goalOf[b.Id] = b.TargetPos;
                 host.SetHeld(squad, true);                          // an unnamed hold isn't saved: hold and send it again after a load
                 host.Send(squad, b.TargetPos);
@@ -159,7 +180,7 @@ public sealed class Squads(SquadConfig cfg)
     {
         foreach (var (bandId, squad) in _squadOf.ToList())
         {
-            if (w.FindBand(bandId) is not { Alive: true } b) { _squadOf.Remove(bandId); continue; }
+            if (w.FindBand(bandId) is not { Alive: true } b) { Dismiss(host, bandId, squad); continue; }
             if (host.Look(squad) is not { Dead: false } s || s.Size <= 0) { Lose(w, b); continue; }
             b.Size = Math.Min(b.Size, s.Size);
             b.Pos = s.Pos;
@@ -167,6 +188,18 @@ public sealed class Squads(SquadConfig cfg)
             if (host.HoldStopsLoaded) LetLoadedAct(host, b, squad);
             if (CanGiveBack && TryGiveBack(host, b, squad, d)) continue;
             Gate?.InGame(w, b, d <= Cfg.HandOverRadius);
+            if (!host.HoldStopsLoaded && b.State is (BandState.Moving or BandState.Retreat))
+            {
+                if (host.Loaded(squad))
+                {
+                    _walked.Add(bandId);
+                    if (host.March(squad, b.TargetPos)) Marched++;
+                    continue;
+                }
+
+                if (_walked.Remove(bandId)) host.Send(squad, b.TargetPos);     // a stand-in again: its road starts from here, so it is sent again
+            }
+
             if (_released.Contains(bandId)) continue;              // loaded and its own: no off-screen goal to send
             if (_goalOf.GetValueOrDefault(bandId) != b.TargetPos && b.State is BandState.Moving or BandState.Retreat)
             {
@@ -202,7 +235,7 @@ public sealed class Squads(SquadConfig cfg)
     {
         int far = nearest > Cfg.GiveBackRadius ? _farFor.GetValueOrDefault(b.Id) + 1 : 0;
         _farFor[b.Id] = far;
-        bool atGoal = Vector2.Distance(b.Pos, b.TargetPos) <= Cfg.GoalRadius && !host.Loaded(squad);
+        bool atGoal = (_arrived.Contains(b.Id) || Vector2.Distance(b.Pos, b.TargetPos) <= Cfg.GoalRadius) && !host.Loaded(squad);
         if (far < Cfg.FarSyncs && !atGoal) return false;
         if (!host.GiveBack(squad))
         {
@@ -216,16 +249,62 @@ public sealed class Squads(SquadConfig cfg)
         _goalOf.Remove(b.Id);
         _farFor.Remove(b.Id);
         _released.Remove(b.Id);
+        _walked.Remove(b.Id);
+        _arrived.Remove(b.Id);
         _cooldownUntil[b.Id] = Syncs + Cfg.CooldownSyncs;
         b.External = false;                                    // the band walks on in the simulation from where its squad was
         Gate?.Gone(b);
         return true;
     }
 
+    /// <summary>
+    /// Handles a platoon notice from Meitou 0.40.0's <c>IPlatoonObserver</c> for a Dustlife-tagged platoon: immediate removal when beaten
+    /// or despawned externally, and off-screen arrival tracking.
+    /// </summary>
+    public void OnPlatoonEvent(World w, int platoonId, string tag, Meitou.Simulation.Factions.PlatoonEvent kind, Meitou.Simulation.Factions.PlatoonGone gone)
+    {
+        int bandId = BandOf(tag);
+        if (bandId < 0) return;
+        if (!_squadOf.TryGetValue(bandId, out int tracked) || tracked != platoonId) return;
+
+        if (kind == Meitou.Simulation.Factions.PlatoonEvent.Arrived)
+        {
+            ArrivedNotices++;
+            _arrived.Add(bandId);
+        }
+        else if (kind == Meitou.Simulation.Factions.PlatoonEvent.Removed && gone != Meitou.Simulation.Factions.PlatoonGone.ByMod)
+        {
+            RemovedNotices++;
+            if (w.FindBand(bandId) is { Alive: true } b) Lose(w, b);
+            else { _squadOf.Remove(bandId); _arrived.Remove(bandId); }
+        }
+    }
+
+    /// <summary>
+    /// The band is gone from the war but its squad stands (a supply column that delivered): taken out of the game when nobody can see it, else
+    /// let go as an ordinary squad of its faction.
+    /// </summary>
+    void Dismiss(ISquadHost host, int bandId, int squad)
+    {
+        _squadOf.Remove(bandId);
+        _goalOf.Remove(bandId);
+        _farFor.Remove(bandId);
+        _released.Remove(bandId);
+        _walked.Remove(bandId);
+        _arrived.Remove(bandId);
+        Dismissed++;
+        if (_bands.Remove(bandId, out var band)) Gate?.Gone(band);
+        if (host.Look(squad) is not { Dead: false }) return;
+        if (!host.Loaded(squad) && host.CanGiveBack && host.GiveBack(squad)) return;
+        host.SetHeld(squad, false);
+    }
+
     void Lose(World w, Band b)
     {
         _squadOf.Remove(b.Id);
         _released.Remove(b.Id);
+        _walked.Remove(b.Id);
+        _arrived.Remove(b.Id);
         LostWithSquad++;
         Gate?.Gone(b);
         w.Kill(b);
@@ -250,7 +329,7 @@ public sealed class Squads(SquadConfig cfg)
         bool marching = false, templated = false;
         foreach (var b in w.Bands)
         {
-            if (!b.Alive || b.External || b.Owner != "warfare" || b.State != BandState.Moving || b.Role is not (BandRole.Invader or BandRole.Patrol)) continue;
+            if (!b.Alive || b.External || b.Owner != "warfare" || b.State != BandState.Moving || b.Role is not (BandRole.Invader or BandRole.Patrol or BandRole.Traveller)) continue;
             if (_cooldownUntil.TryGetValue(b.Id, out long until) && Syncs <= until) continue;
             marching = true;
             if (!Cfg.Templates.ContainsKey(w.Factions[b.Faction].Key)) continue;
@@ -284,6 +363,7 @@ public sealed class Squads(SquadConfig cfg)
 
         pick.External = true;
         _squadOf[pick.Id] = squad;
+        _bands[pick.Id] = pick;
         _goalOf[pick.Id] = pick.TargetPos;
         HandedOver++;
     }
@@ -316,6 +396,6 @@ public sealed class Squads(SquadConfig cfg)
         string near = float.IsNaN(Nearest) ? "none" : Nearest.ToString("0", CultureInfo.InvariantCulture);
         string last = string.IsNullOrEmpty(refusal) ? "" : " (last: " + refusal + ")";
         return FormattableString.Invariant(
-            $"real squads: {HandedOver} handed over, {_squadOf.Count} in the game now, {LostWithSquad} lost with their squad, {Relinked} found again, {GiveBackText()}, {LoadedText()}; of {Syncs} syncs: {NoPlayers} with none of the player's people, {AtCap} at the cap of {Cfg.MaxSquads}, {NoMarching} with no band marching, {NoTemplate} with no squad template, {OutOfRing} with none {Cfg.MinRadius:0} to {Cfg.HandOverRadius:0} away (nearest {near}), {SpawnRefused} spawns refused{last}, {HeldByGate} held back by the shared limits");
+            $"real squads: {HandedOver} handed over, {_squadOf.Count} in the game now, {LostWithSquad} lost with their squad, {Dismissed} done, {Marched} legs walked in view, {Relinked} found again, {GiveBackText()}, {LoadedText()}; of {Syncs} syncs: {NoPlayers} with none of the player's people, {AtCap} at the cap of {Cfg.MaxSquads}, {NoMarching} with no band marching, {NoTemplate} with no squad template, {OutOfRing} with none {Cfg.MinRadius:0} to {Cfg.HandOverRadius:0} away (nearest {near}), {SpawnRefused} spawns refused{last}, {HeldByGate} held back by the shared limits");
     }
 }

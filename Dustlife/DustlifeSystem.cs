@@ -1,53 +1,104 @@
 // Dustlife (A-Life for Kenshi) for Meitou. Author: PZA. Licence: GPLv3 or later.
-using System.Numerics;
 using Dustlife.Core;
 using Dustlife.Game;
 using Dustlife.Modules;
 using Meitou.Modding;
 using Meitou.Simulation;
+using Meitou.Simulation.Factions;
+using Meitou.Simulation.Locks;
 using Meitou.Simulation.Population;
 
 namespace Dustlife;
 
 /// <summary>
-/// Dustlife's world system, one per game world (each new game and load builds it afresh), at the end of the tick (port step 5). It builds
-/// the war from the game's own towns, factions and roads, runs it on the game's clock off screen, follows the game's town changes, keeps
-/// it in the save, writes the war's news to the log, and hands marching bands near the player to the game as real squads (5c).
+/// Dustlife's world system, one per game world (each new game and load builds it afresh), at the end of the tick. It builds the war
+/// from the game's own towns, factions and roads, runs it on the game's clock off screen, syncs town changes and real town overrides,
+/// damages/ruins and restores town buildings through Meitou 0.40.0's <c>FixtureRegistry</c>, rehomes defeated garrisons, keeps everything
+/// in the save and state hash, and hands marching bands near the player to the game as real squads.
 /// </summary>
-public sealed class DustlifeSystem(PopulationData data, PopulationSystem? population, DustlifeSettings settings, Action<string> log, object? rivalry = null)
-    : ITickSystem, IModSaveData
+public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem? population, DustlifeSettings settings, Action<string> log, object? rivalry = null, PzaSwitch? admin = null)
+    : ITickSystem, IWorldReady, IModSaveData, IStateHashed, ITownLifecycleObserver, ITownBuildingObserver, ITownSwitchObserver, IPlatoonObserver, Meitou.Simulation.Trading.ITradeObserver
 {
     Squads? _squads;
     EngineSquads? _host;
+    EngineTownImpact? _impactHost;
+    EngineTownOverrides? _overrideHost;
+    Dictionary<int, int>? _siteOfPlace;
+    Dictionary<int, int>? _placeOfSite;
     Core.World? _war;
     /// <summary>A new world clears the API at once, Dustlife on or off (a disabled world must not show the last world's war).</summary>
     readonly long _generation = DustlifeApi.NewWorld();
     GameRelations? _rel;
     readonly TownWatch _watch = new();
-    readonly WastelandLink _twr = new();
-    readonly OutlawLink _outlaws = new();
+    TownImpact _impact = new();
+    TownOverrides _overrides = new();
+    WastelandLink _twr = new();
+    ComposerLink _composer = new();
+    OutlawLink _outlaws = new();
+    readonly SupplyLinesLink _supply = new();
+    readonly ChronicleLink _chronicle = new();
     RivalryLink? _rivalry;
-    bool _twrSaid;
+    readonly LateBind _twrBind = new(), _composerBind = new();
+    bool _supplySaid;
     int _summaryDay = -1;
+    int _clans = 1;
+    IReadOnlySet<int> _clanSet = new HashSet<int>();
     long _newsSeq;
     byte[]? _pendingSave;
     bool _failed;
 
     /// <summary>
-    /// The war, once built (null before the first tick).
+    /// The war, once built (null before the first tick or world ready).
     /// </summary>
     public Core.World? War => _war;
 
+    public void Ready(Meitou.Simulation.World world, bool fromSave)
+    {
+        if (!settings.Enabled || admin?.Off == true || _failed) return;
+        if (_war == null) Start(world);
+        if (_war != null && settings.TownTakeovers && _overrideHost != null && _siteOfPlace != null)
+            _overrides.ReapplyHolds(_war, _overrideHost, _siteOfPlace);
+    }
+
+    public void TownLoaded(Meitou.Simulation.World world, in TownSiteNotice notice) => _impact.OnTownLoaded(notice.Site);
+
+    public void TownUnloading(Meitou.Simulation.World world, in TownSiteNotice notice) => _impact.OnTownUnloading(notice.Site);
+
+    public void BuildingDamaged(Meitou.Simulation.World world, in TownBuildingDamage damage) => _impact.OnExternalDamage();
+
+    public void BuildingRuinChanged(Meitou.Simulation.World world, in TownBuildingRuin ruin) => _impact.OnExternalRuin();
+
+    public void TownSwitched(Meitou.Simulation.World world, in TownSwitch change)
+    {
+        if (_war == null || _rel == null || _overrideHost == null || _siteOfPlace == null || _placeOfSite == null) return;
+        bool ours = _overrides.OnTownSwitched(_war, change.Site, change.Homeless, _overrideHost, _siteOfPlace, _placeOfSite, _rel.GameIndex);
+        if (ours) _watch.Prime(GameSource.Versions(data));
+    }
+
+    public void PlatoonChanged(Meitou.Simulation.World world, in PlatoonNotice notice)
+    {
+        if (_war == null || _squads == null) return;
+        if (!notice.Platoon.ModTag.StartsWith(Squads.TagPrefix, StringComparison.Ordinal)) return;
+        _squads.OnPlatoonEvent(_war, notice.Platoon.Id, notice.Platoon.ModTag, notice.Kind, notice.Gone);
+    }
+
     public void SlowWorld(Meitou.Simulation.World world)
     {
-        if (!settings.Enabled || _failed) return;
+        if (!settings.Enabled || admin?.Off == true || _failed) return;
         if (_war == null) Start(world);
         if (_war == null || _rel == null) return;
 
         var towns = GameSource.Versions(data).ToList();
         _watch.Poll(_war, towns, _rel);
         _war.PlayerPos.Clear();
-        _war.PlayerPos.AddRange(GameSource.PlayerPositions(world, data));
+        var clans = GameSource.PlayerFactions(world, data.Relations.PlayerFaction);
+        _clanSet = clans;
+        if (clans.Count != _clans)
+        {
+            if (clans.Count > 1 || _clans > 1) log($"multiplayer: war bands now come near {clans.Count} player clans");
+            _clans = clans.Count;
+        }
+        _war.PlayerPos.AddRange(GameSource.PlayerPositions(world, clans));
         int steps = _war.Advance(world.GameHours, _rel);
         if (steps > 0 && _squads != null && _host != null)
         {
@@ -55,12 +106,22 @@ public sealed class DustlifeSystem(PopulationData data, PopulationSystem? popula
             _squads.Sync(_war, _host, _war.PlayerPos);
         }
 
+        var fresh = DrainFreshEvents();
+        if ((settings.TownDamage || settings.TownRestoration) && _impactHost != null && _siteOfPlace != null)
+            _impact.Step(_war, fresh, _impactHost, _siteOfPlace, _rel.GameIndex, settings.TownDamage, settings.TownRestoration);
+        if (settings.TownTakeovers && _overrideHost != null && _siteOfPlace != null)
+            _overrides.Step(_war, fresh, _overrideHost, _siteOfPlace, log);
+
         if (steps > 0 && settings.OutlawStrikes && _outlaws.Step(_war, _war.Now) is { } struck) log(struck);
-        News();
+        if (steps > 0) DustlifeView.Publish(DustlifeView.Capture(_war));
+        StepPlans(world, clans, fresh);
+        Links(world.GameHours);
+        _chronicle.Sync(_war);
+        News(fresh);
         Summary(world.GameHours);
     }
 
-    /// <summary>Once a game day, what the hand-over and the TWR link did (every rule logs when it fires, and why it didn't).</summary>
+    /// <summary>Once a game day, what the hand-over, town impact, takeovers and links did.</summary>
     void Summary(double hours)
     {
         int day = (int)(hours / 24);
@@ -72,10 +133,17 @@ public sealed class DustlifeSystem(PopulationData data, PopulationSystem? popula
             ? (settings.RealSquads ? "real squads: off (the game's population system was not found)" : "real squads: off (setting)")
             : _squads.Summary(_host?.LastRefusal);
         log($"day {day}: {squads}");
+        if (settings.WarPlans || settings.SiegeSupply) log($"day {day}: {PlansSummary()}");
+        if (settings.TownDamage || settings.TownRestoration) log($"day {day}: {_impact.Summary()}");
+        if (settings.TownTakeovers) log($"day {day}: {_overrides.Summary()}");
         if (_rivalry != null) log($"day {day}: {_rivalry.Summary(hours)}");
         else if (settings.RivalryLimits) log($"day {day}: Rivalry Core: {(rivalry == null ? "not loaded" : "linked once real squads start")} (Dustlife's own squad cap only)");
         if (settings.WastelandNews)
             log($"day {day}: The Wasteland Remembers: {(_twr.Bound ? "linked" : "not found")}, {_twr.Sent} sent, {_twr.Refused} refused (repeats), {_twr.Capped} held back, {_twr.Failed} failed");
+        if (settings.ComposerBeats)
+            log($"day {day}: {_composer.Summary()}");
+        if (settings.SupplyLinesEconomy)
+            log($"day {day}: {_supply.Summary()}");
         if (settings.OutlawStrikes) log($"day {day}: {_outlaws.Summary()}");
     }
 
@@ -85,6 +153,7 @@ public sealed class DustlifeSystem(PopulationData data, PopulationSystem? popula
     void Start(Meitou.Simulation.World world)
     {
         DustlifeApi.Attach(null);
+        DustlifeView.Publish(null);
         try
         {
             (_war, _rel) = GameSource.Build(data, settings);
@@ -96,13 +165,15 @@ public sealed class DustlifeSystem(PopulationData data, PopulationSystem? popula
                     var ms = new MemoryStream(_pendingSave);
                     var map = WorldSave.Read(_war, ms);
                     loaded = true;
-                    int waiting = ReadLink(ms);
-                    log($"war loaded: {_war.Bands.Count} bands, {map.MissingPlaces} saved places and {map.MissingFactions} factions no longer in the world, {waiting} overruns waiting for their settling");
+                    var kept = ReadLink(ms);
+                    log($"war loaded: {_war.Bands.Count} bands, {map.MissingPlaces} saved places and {map.MissingFactions} factions no longer in the world, {kept.Overruns} overruns, {kept.TownImpactCount} town wear, {kept.TownOverrideCount} town takeovers");
                 }
                 catch (InvalidDataException e)
                 {
                     log($"the save's war could not be read ({e.Message}): a new war starts");
                     (_war, _rel) = GameSource.Build(data, settings);
+                    _impact.Clear();
+                    _overrides.Clear();
                 }
 
                 _pendingSave = null;
@@ -117,15 +188,30 @@ public sealed class DustlifeSystem(PopulationData data, PopulationSystem? popula
             }
 
             _watch.Prime(GameSource.Versions(data));
+            if (settings.SupplyLinesEconomy && Economy.Of(_war) is { } eco)
+            {
+                eco.External = _supply;
+                if (_supply.Active && !_supplySaid)
+                {
+                    _supplySaid = true;
+                    log("linked to PZA's Supply Lines: warbands draw food and arms from Supply Lines' per-place stock");
+                }
+            }
             DustlifeApi.Attach(_war);
+            DustlifeView.Publish(DustlifeView.Capture(_war));
+            _siteOfPlace = GameSource.SiteOfPlace(data, _war);
+            _placeOfSite = _siteOfPlace.ToDictionary(p => p.Value, p => p.Key);
+            _impactHost = new EngineTownImpact(world, data);
+            if (population != null) _overrideHost = new EngineTownOverrides(world, data, population);
             if (settings.RealSquads && population != null)
             {
                 _squads = new Squads(Lore.Squads());
-                _host = new EngineSquads(world, population, _rel.GameIndex, GameSource.SiteOfPlace(data, _war));
+                _host = new EngineSquads(world, population, _rel.GameIndex, _siteOfPlace);
                 var rel = _rel;
                 if (settings.RivalryLimits && rivalry != null)
                     _rivalry = new RivalryLink(rivalry, f => f >= 0 && f < rel.GameIndex.Length ? rel.GameIndex[f] : -1, rel.HostileToPlayer);
             }
+            StartPlans(world);
             _newsSeq = _war.Events.Count == 0 ? 0 : _war.Events[^1].Seq;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -134,20 +220,33 @@ public sealed class DustlifeSystem(PopulationData data, PopulationSystem? popula
             _war = null;
             _failed = true;
             DustlifeApi.Attach(null);
+            DustlifeView.Publish(null);
         }
     }
 
     /// <summary>The links' sections after the war in the save (<see cref="LinkSave"/>); the war itself is already read.</summary>
-    int ReadLink(MemoryStream ms)
+    LinkSave.Result ReadLink(MemoryStream ms)
     {
-        var kept = LinkSave.Read(ms, _war!, _twr, _outlaws);
+        var kept = LinkSave.Read(ms, _war!, _twr, _outlaws, _impact, _overrides);
         if (kept.Damage != null) log(kept.Damage);
-        return kept.Overruns;
+        return kept;
     }
 
-    void News()
+    /// <summary>
+    /// Binds the TWR and Composer links on their own clock, news or not (<see cref="LateBind"/>: before 0.7.2 a quiet war never looked, and
+    /// the log said "not found" with both mods loaded); says so once when each binds.
+    /// </summary>
+    void Links(double hours)
     {
-        if (_war == null) return;
+        if (settings.WastelandNews && _twrBind.Step(hours, _twr.Bind))
+            log("linked to The Wasteland Remembers: war news goes to its news board");
+        if (settings.ComposerBeats && _composerBind.Step(hours, _composer.Bind))
+            log("linked to PZA's Composer: war beats go to it");
+    }
+
+    List<WorldEvent> DrainFreshEvents()
+    {
+        if (_war == null) return [];
         List<WorldEvent>? fresh = null;
         foreach (var e in _war.Events)
         {
@@ -157,12 +256,20 @@ public sealed class DustlifeSystem(PopulationData data, PopulationSystem? popula
             (fresh ??= []).Add(e);
         }
 
-        if (fresh == null || !settings.WastelandNews) return;
-        _twr.Forward(_war, fresh);
-        if (_twr.Bound && !_twrSaid)
+        return fresh ?? [];
+    }
+
+    void News(List<WorldEvent> fresh)
+    {
+        if (_war == null || fresh.Count == 0) return;
+        if (settings.WastelandNews)
         {
-            _twrSaid = true;
-            log("war news goes to The Wasteland Remembers' news board");
+            _twr.Forward(_war, fresh);
+        }
+
+        if (settings.ComposerBeats)
+        {
+            _composer.Forward(_war, fresh);
         }
     }
 
@@ -174,6 +281,17 @@ public sealed class DustlifeSystem(PopulationData data, PopulationSystem? popula
         hasher.Add(_war.NameRng.State);
         hasher.Add(_war.Bands.Count);
         foreach (var p in _war.Places) hasher.Add(p.Owner);
+        if (WarModule is { } war)
+            foreach (var s in war.Ps)
+            {
+                hasher.Add(s.PlanTarget);
+                hasher.Add(s.PlanKnown ? 1 : 0);
+                hasher.Add(s.Column);
+                hasher.Add(BitConverter.DoubleToInt64Bits(s.Endurance));
+            }
+
+        _impact.Hash(ref hasher);
+        _overrides.Hash(ref hasher);
     }
 
     public void Write(Stream stream)
@@ -182,10 +300,12 @@ public sealed class DustlifeSystem(PopulationData data, PopulationSystem? popula
         WorldSave.Write(_war, stream);
         _twr.Write(stream, _war);
         _outlaws.Write(stream);
+        _impact.Write(stream);
+        _overrides.Write(stream);
     }
 
     /// <summary>
-    /// Kept until the first tick, when the game's data is ready to build the war it loads into.
+    /// Kept until world ready or the first tick, when the game's data is ready to build the war it loads into.
     /// </summary>
     public void Read(Stream stream)
     {
@@ -212,11 +332,32 @@ public sealed class DustlifeSettings
     [Setting("Real squads near you", Hint = "A war band marching near your people becomes the game's own squad of its faction.")]
     public bool RealSquads { get; set; } = true;
 
+    [Setting("Siege damage and ruins", Hint = "Sieges and town falls damage and ruin buildings in the real world (never player-owned buildings).")]
+    public bool TownDamage { get; set; } = true;
+
+    [Setting("Peacetime town restoration", Hint = "Factions holding a town peacefully gradually repair war damage and stand ruins back up.")]
+    public bool TownRestoration { get; set; } = true;
+
+    [Setting("Off-screen town takeovers", Hint = "When Dustlife conquers a town off screen, switch it to a matching faction override and rehome its defeated garrison.")]
+    public bool TownTakeovers { get; set; } = true;
+
+    [Setting("War plans", Hint = "Attacks on held towns are planned for two to four days. The Shinobi Thieves sell (or lose) copies of the orders: get one and the attack is marked on your map.")]
+    public bool WarPlans { get; set; } = true;
+
+    [Setting("Siege supply", Hint = "Besiegers live off supply columns: destroy one and they leave sooner. Food you sell in a besieged town helps it hold out; food you buy there does the opposite.")]
+    public bool SiegeSupply { get; set; } = true;
+
     [Setting("Hub theatre", Hint = "The Shek and the Holy Nation raid each other's mines, farms and ruins round the Hub (a test: off by default).")]
     public bool HubTheatre { get; set; }
 
     [Setting("War news for The Wasteland Remembers", Hint = "With The Wasteland Remembers installed, towns near a fight talk about it: places taken, sieges given up, marches and raids.")]
     public bool WastelandNews { get; set; } = true;
+
+    [Setting("Story beats for PZA's Composer", Hint = "With PZA's Composer installed, sieges, falls and marches are proposed as paced story beats.")]
+    public bool ComposerBeats { get; set; } = true;
+
+    [Setting("Supply Lines economy", Hint = "With PZA's Supply Lines installed, warbands draw food and arms from Supply Lines' per-place stock instead of Dustlife's bloc buckets.")]
+    public bool SupplyLinesEconomy { get; set; } = true;
 
     [Setting("Rivalry Core's limits", Hint = "With Rivalry Core installed, a war band hostile to you joins its one-hostile-party limit, rest and queue before it becomes a real squad near you.")]
     public bool RivalryLimits { get; set; } = true;
@@ -226,4 +367,7 @@ public sealed class DustlifeSettings
 
     [Setting("War news in the log", Hint = "Writes the war's bigger events to the game's log.")]
     public bool NewsInLog { get; set; } = true;
+
+    [Setting("War on the map", Hint = "Shows active sieges, conquered places and marching warbands on the world map.")]
+    public bool MapMarkers { get; set; } = true;
 }
