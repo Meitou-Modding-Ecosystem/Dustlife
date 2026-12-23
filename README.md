@@ -1,6 +1,17 @@
 # Dustlife for Meitou
 
-> **Version 0.4.5** (the war runs in the game, off screen, from the game's own towns and roads; marching bands near the player become the game's own squads; its news reaches The Wasteland Remembers' news board; loads in the released game since 0.4.3 (earlier builds were refused); not released, not yet tried in game) · Meitou mod id `pza.dustlife` · engine pin `1cc76a0`
+> **Version 0.9.1** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
+>
+> - **0.9.1:** off-screen town takeovers are off by default (towns that already switched stay as they are); with PZA's Supply Lines running,
+>   Dustlife leaves mines, farms and ruins to its rebuilding from delivered materials and only repairs towns.
+> - **0.9.0:** war plans (an attack on a held town is planned 2 to 4 days ahead; the Shinobi Thieves sell the stolen orders, and holding them
+>   marks the attack on the World Map); sieges the player can change (supply columns feed the besiegers, food sold in the besieged town helps
+>   it hold out); a war band's squad near the player keeps marching to its goal. Seen working in headless runs on Meitou 0.44.0, not yet
+>   played by hand.
+> - **0.8.0:** siege damage, ruins and peacetime repairs in the real world; off-screen town takeovers with the defeated garrison rehomed;
+>   real squads on Meitou's named platoon holds.
+> - **0.7.1 to 0.7.5:** World Map markers; admin console commands; bands come near every player clan in multiplayer; links to Supply Lines,
+>   PZA's Composer and PZA's Chronicle.
 
 Dustlife, A-Life for Kenshi, as a [MeitouClient](https://github.com/Meitou-Modding-Ecosystem/MeitouClient) code mod: the whole map stays at
 war while the player is elsewhere. Factions hold towns, raise garrisons from what their towns produce, send their surplus to take more, and
@@ -32,7 +43,7 @@ One step at a time, each with its tests:
 1. **The skeleton** (this version): `meitou.json`, the entry, one empty world system.
 2. The core world (places, factions, bands, time, combat) and the garrisons and resources, on synthetic-world tests.
    - **2a, done:** the core world (`Dustlife/Core`): places, factions, bands and leaders, time and catch-up, movement, combat with morale
-     breaks, battle scars and the war host's warlord. The random numbers are the reference's bit for bit; every sentence uses the
+     breaks, battle wounds and the war host's warlord. The random numbers are the reference's bit for bit; every sentence uses the
      reference's keys, so its translations fit. 11 tests; planting six known bugs fails a test each time.
    - **2b, done:** Warfare's foundation (`Dustlife/Modules/Warfare.cs`): garrisons seeded by kind, each faction's band budget from what
      it holds (shrinking evenly at the world's cap), bases raising garrisons back, sieges from the edge, a real town's home guard, and
@@ -92,13 +103,36 @@ One step at a time, each with its tests:
      external: the core neither moves it nor fights it off screen; its position and losses come from the squad; when the squad is close to
      its goal the band arrives as any band does; a beaten squad ends the band. At most four at once, one more per sync. After a load the
      squads are found again by their tags (the engine gives platoons new ids), and an external band whose squad the save no longer has
-     was beaten: it is never re-placed, so a killed crew does not come back. The engine has no despawn, so a squad stays the game's for
-     good; that is why only marching bands near the player are handed over. Setting "Real squads near you". 4 tests with a fake game;
+     was beaten: it is never re-placed, so a killed crew does not come back. Released Meitou has no despawn, so there a squad stays the
+     game's for good, which is why only marching bands near the player are handed over. On a Meitou with `DespawnPlatoon`
+     (VlcekM/MeitouClient#1173, found by reflection) a squad goes back to Dustlife once it has stayed 9 km from the player's people for
+     four syncs, or reached its goal as a stand-in nobody can see; its band walks on in the simulation and isn't handed over again for a
+     game day (6 more tests, four planted bugs each caught). Setting "Real squads near you". 4 tests with a fake game;
      four planted bugs each fail one.
    - Not yet: beaten garrisons rehomed as guests (`RehomePlatoon`, newer engines only), raid parties, the Hub theatre, rebuilt ruins
      through world states, and an API for other mods (TheWastelandRemembers' planned incoming events; its rival picker can skip squads
      tagged `dustlife:`).
 6. The economy rules, one at a time, each with its falsifier.
+
+## Admin commands
+
+Type `dustlife` in the game's console (Meitou 0.25.0 or later).
+
+| Command | Who may run it | What it does |
+|---|---|---|
+| `dustlife help` | anyone | lists the commands |
+| `dustlife status` | anyone | version, on or off, the war in one line (a joined player: "runs on the server") |
+| `dustlife on`, `dustlife off` | admin | run or stop the war in this world, saved with the world |
+| `dustlife reset [--yes]` | admin | start a new war in this world; without `--yes` it only says what would go |
+| `dustlife reload` | admin | says there is nothing to re-read (settings are live) |
+| `dustlife war` | admin | factions, the places they hold, their war bands |
+| `dustlife bands` | admin | war bands by state, and the nearest to the players |
+| `dustlife siege [town]` | admin | besieged towns, or one town's holder and besiegers |
+| `dustlife town [town]` | admin | summary of town wear and takeovers, or one town's wear, pending ruins/restores and override hold |
+
+**Who is an admin.** Single player, or the server's own console. In a multiplayer game (Meitou 0.27.1 nightlies), a player whose identity
+is a line of `multiplayer/pza-admins.txt` in the server's data folder (`%LOCALAPPDATA%\Meitou` on Windows); the server's `players` list
+shows identities (the whole `key_` value; the server log's join line cuts it short). The answer comes back in your faction's messages. Every admin command and refusal is logged on the server.
 
 ## Layout
 

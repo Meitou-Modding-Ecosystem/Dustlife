@@ -4,11 +4,28 @@
   <Import Project="Meitou.user.props" Condition="Exists('$(MSBuildThisFileDirectory)Meitou.user.props')" />
 
   <!-- The engine's build settings (target framework, warnings as errors, code style), so a mod builds exactly as the game does. -->
-  <Import Project="engine/Directory.Build.props" />
+  <Import Project="engine/Directory.Build.props" Condition="'$(MeitouDir)' == '' and Exists('$(MSBuildThisFileDirectory)engine/Directory.Build.props')" />
+
+  <!-- Standalone settings when building directly against an unpacked Meitou release (MeitouDir). -->
+  <PropertyGroup Condition="'$(MeitouDir)' != '' or !Exists('$(MSBuildThisFileDirectory)engine/Directory.Build.props')">
+    <TargetFramework Condition="'$(TargetFramework)' == ''">net11.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+  </PropertyGroup>
 
   <!-- The engine projects build against: this repo's submodule, or a framework clone's while building that framework from source. -->
   <PropertyGroup>
     <MeitouEngineDir Condition="'$(MeitouEngineDir)' == ''">$(MSBuildThisFileDirectory)engine/</MeitouEngineDir>
+  </PropertyGroup>
+
+  <!-- No build machine paths in what ships. -->
+  <PropertyGroup>
+    <PathMap>$(MSBuildThisFileDirectory)=/dustlife/</PathMap>
   </PropertyGroup>
 
   <!-- A mod's version lives only in its meitou.json: the assembly takes the manifest's "version", so the two never disagree. -->

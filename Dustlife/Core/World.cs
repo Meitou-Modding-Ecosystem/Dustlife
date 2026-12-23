@@ -29,6 +29,8 @@ public sealed class World
     public List<WorldEvent> Events { get; } = [];
     /// <summary>The war's history: every event of importance 2 or more, oldest first (the last 400 at most).</summary>
     public List<WorldEvent> Chronicle { get; } = [];
+    /// <summary>Warlords who rode out of their band's rout (<see cref="CoreConfig.WarlordsSurvive"/>).</summary>
+    public long WarlordEscapes;
     /// <summary>Game hours.</summary>
     public double Now { get; private set; }
     public double LastTick { get; private set; } = -1;
@@ -168,6 +170,13 @@ public sealed class World
         b.Size = 0;
         b.State = BandState.Dead;
         if (b.Faction >= 0 && b.Faction < Factions.Count) Factions[b.Faction].Lost++;
+    }
+
+    /// <summary>Takes a band off the map without a loss (its job is done).</summary>
+    public void Disband(Band b)
+    {
+        b.Size = 0;
+        b.State = BandState.Dead;
     }
 
     /// <summary>
@@ -465,7 +474,10 @@ public sealed class World
             if (cur[fi] is { } sitting)
             {
                 f.WarlordName = FullName(sitting.Leader);
-                if (best[fi] is { } challenger && challenger != sitting && challenger.Leader.Renown > sitting.Leader.Renown * 1.25f + 2.0f)
+                // F1 (WarlordsSurvive): a challenger must outshine the sitting warlord by far more (the early renowns are small, and the old
+                // margin let five warlords follow each other in the first days of every run)
+                float margin = Cfg.WarlordsSurvive ? sitting.Leader.Renown * 1.5f + 6.0f : sitting.Leader.Renown * 1.25f + 2.0f;
+                if (best[fi] is { } challenger && challenger != sitting && challenger.Leader.Renown > margin)
                 {
                     f.Warlord = challenger.Leader.Id;
                     f.WarlordName = FullName(challenger.Leader);
@@ -584,16 +596,30 @@ public sealed class World
 
         if (w.Size <= 0)
         {
+            string bandLeader = FullName(w.Leader);   // the band's own leader names its end, even when he rides out of it (Mazal on #7)
+            if (Cfg.WarlordsSurvive && w.Leader.Id > 0 && Factions[w.Faction].Warlord == w.Leader.Id && Rng.Chance(0.75f)
+                && Bands.Where(o => o != w && o.Alive && o.Faction == w.Faction && !o.External).OrderByDescending(o => o.Power).ThenBy(o => o.Id).FirstOrDefault() is { } refuge)
+            {
+                // the war host's leader rides out of the rout and takes command of the strongest band left (F1: commanders last)
+                string gaveWay = FullName(refuge.Leader);
+                refuge.Leader = w.Leader;
+                w.Leader = MakeLeader(w.Faction);
+                WarlordEscapes++;
+                Emit(EventType.Warlord, w.Faction, -1, -1, refuge.Pos, 1, "warlord_escaped", FullName(refuge.Leader), Factions[w.Faction].Name);
+                Emit(EventType.Info, w.Faction, -1, -1, refuge.Pos, 1, "leader_gave_way", gaveWay, Factions[w.Faction].Name, FullName(refuge.Leader));
+            }
+
             Kill(w);
             if (killer != null)
-                Emit(EventType.Wiped, killer.Faction, w.Faction, -1, w.Pos, 1, "wiped_by", FullName(w.Leader), Factions[w.Faction].Name,
+                Emit(EventType.Wiped, killer.Faction, w.Faction, -1, w.Pos, 1, "wiped_by", bandLeader, Factions[w.Faction].Name,
                     Factions[killer.Faction].Name, Where(w.Pos));
-            else Emit(EventType.Wiped, -1, w.Faction, -1, w.Pos, 1, "wiped", FullName(w.Leader), Factions[w.Faction].Name, Where(w.Pos));
+            else Emit(EventType.Wiped, -1, w.Faction, -1, w.Pos, 1, "wiped", bandLeader, Factions[w.Faction].Name, Where(w.Pos));
             return;
         }
 
-        // battle scars (KVS): the leader may fall, or come out scarred and harder
+        // battle wounds (KVS): the leader may fall, or come out scarred and harder
         float leaderRisk = 0.5f * n / before / w.Leader.Toughness;
+        if (Cfg.WarlordsSurvive && w.Leader.Id > 0 && Factions[w.Faction].Warlord == w.Leader.Id) leaderRisk *= 0.25f;   // he leads from behind the line
         if (Rng.Chance(leaderRisk))
         {
             string old = FullName(w.Leader);
@@ -613,9 +639,9 @@ public sealed class World
         }
         else if (Rng.Chance(0.25f))
         {
-            if (w.Leader.Scars < 1000) w.Leader.Scars++;
+            if (w.Leader.Wounds < 1000) w.Leader.Wounds++;
             w.Leader.Toughness = Math.Clamp(w.Leader.Toughness + 0.12f, 1.0f, 2.5f);
-            int e = Math.Min(w.Leader.Scars - 1, 6);
+            int e = Math.Min(w.Leader.Wounds - 1, 6);
             if (w.Leader.Epithet.Length == 0 || Rng.Chance(0.4f)) w.Leader.Epithet = Epithets[Rng.Int(0, e)];
             Emit(EventType.Scar, w.Faction, -1, -1, w.Pos, 0, "scar", w.Leader.Name, Where(w.Pos), FullName(w.Leader));
         }
@@ -669,6 +695,12 @@ public sealed class World
     /// <summary>
     /// Hostile bands within the combat radius fight, each band at most once a tick (two retreating bands let each other go).
     /// </summary>
+    bool HoldsFire(Band a, Band b)
+    {
+        foreach (var m in _modules) if (m.HoldsFire(this, a, b)) return true;
+        return false;
+    }
+
     void Combat(IRelations rel)
     {
         var fought = new bool[Bands.Count];
@@ -683,6 +715,7 @@ public sealed class World
                 if (!b.Alive || fought[j] || Asleep(b) || b.External || a.Faction == b.Faction) continue;
                 if (a.State == BandState.Retreat && b.State == BandState.Retreat) continue;
                 if (Vector2.DistanceSquared(a.Pos, b.Pos) > r2 || !Hostile(a.Faction, b.Faction, rel)) continue;
+                if (HoldsFire(a, b)) continue;
                 fought[i] = fought[j] = true;
                 Fight(a, b, rel);
                 break;
@@ -777,7 +810,7 @@ public sealed class World
         foreach (float a in l.Axes) w.Write(a);
         w.Write(l.Kills);
         w.Write(l.Battles);
-        w.Write(l.Scars);
+        w.Write(l.Wounds);
         w.Write(l.Captures);
         w.Write(l.PlayerWins);
         w.Write(l.PlayerLosses);
@@ -802,7 +835,7 @@ public sealed class World
         for (int i = 0; i < Leader.AxisCount; i++) l.Axes[i] = Math.Clamp(WorldSave.Fin(r), 0, 1);
         l.Kills = r.ReadInt32();
         l.Battles = r.ReadInt32();
-        l.Scars = r.ReadInt32();
+        l.Wounds = r.ReadInt32();
         l.Captures = r.ReadInt32();
         l.PlayerWins = r.ReadInt32();
         l.PlayerLosses = r.ReadInt32();

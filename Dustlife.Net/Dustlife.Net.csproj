@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Dustlife: the multiplayer part (author PZA, GPLv3 or later). RegisterCommand exists from the Meitou 0.27.1
+    nightlies, so this is a second assembly, built against that release's DLLs and loaded only when the game has the API. It sits at
+    the mod folder's root (so Meitou's mod parity check covers it) and is not listed in meitou.json's "assemblies".
+    Build Dustlife first, then this one with -p:MeitouDir=[an unpacked Meitou release] (mod/build.ps1 does both).
+  -->
+  <PropertyGroup>
+    <AssemblyName>Dustlife.Net</AssemblyName>
+    <RootNamespace>Dustlife.Net</RootNamespace>
+    <MeitouNetDir Condition="'$(MeitouNetDir)' == ''">$(MeitouDir)/</MeitouNetDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Meitou.Core" HintPath="$(MeitouNetDir)Meitou.Core.dll" Private="false" />
+    <Reference Include="Meitou.Data" HintPath="$(MeitouNetDir)Meitou.Data.dll" Private="false" />
+    <Reference Include="Meitou.Simulation" HintPath="$(MeitouNetDir)Meitou.Simulation.dll" Private="false" />
+    <Reference Include="MeitouClient" HintPath="$(MeitouNetDir)MeitouClient.dll" Private="false" />
+    <Reference Include="Dustlife" HintPath="$(MSBuildThisFileDirectory)../Dustlife/bin/$(Configuration)/net11.0/Dustlife.dll" Private="false" />
+  </ItemGroup>
+</Project>

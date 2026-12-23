@@ -19,9 +19,30 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(MeitouDir)' == ''">
     <ProjectReference Include="$(MeitouEngineDir)src/Meitou.Game/Meitou.Game.csproj" />
     <ProjectReference Include="../Dustlife/Dustlife.csproj" />
   </ItemGroup>
+
+  <ItemGroup Condition="'$(MeitouDir)' != ''">
+    <Reference Include="Meitou.Core"><HintPath>$(MeitouDir)\Meitou.Core.dll</HintPath></Reference>
+    <Reference Include="Meitou.Data"><HintPath>$(MeitouDir)\Meitou.Data.dll</HintPath></Reference>
+    <Reference Include="Meitou.Simulation"><HintPath>$(MeitouDir)\Meitou.Simulation.dll</HintPath></Reference>
+    <Reference Include="MeitouClient"><HintPath>$(MeitouDir)\MeitouClient.dll</HintPath></Reference>
+    <Reference Include="0Harmony"><HintPath>$(MeitouDir)\0Harmony.dll</HintPath></Reference>
+    <ProjectReference Include="../Dustlife/Dustlife.csproj" />
+  </ItemGroup>
+
+  <!--
+    The locked Rivalry Core (meitou.lock.json) under the alias "rivalry": RivalryLinkTests keeps a stand-in with the same full type names, the
+    way RivalryLink finds the real one by reflection, and RivalryContractTests checks those names against the real assembly.
+  -->
+  <Target Name="AliasRivalryCore" AfterTargets="MeitouReferenceFrameworks">
+    <ItemGroup>
+      <Reference Condition="'%(Reference.Filename)' == 'RivalryCore'">
+        <Aliases>rivalry</Aliases>
+      </Reference>
+    </ItemGroup>
+  </Target>
 
 </Project>

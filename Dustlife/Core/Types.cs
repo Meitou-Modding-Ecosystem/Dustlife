@@ -96,11 +96,11 @@ public sealed class Leader
     /// <summary>Never reused; 0 = not assigned yet.</summary>
     public int Id;
     public string Name = "";
-    /// <summary>A sentence key (<c>ep_scarred</c> ...), earned from battle scars; empty for none.</summary>
+    /// <summary>A sentence key (<c>ep_scarred</c> ...), earned from battle wounds; empty for none.</summary>
     public string Epithet = "";
     public float[] Axes = [0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f];
-    public int Kills, Battles, Scars, Captures, PlayerWins, PlayerLosses;
-    /// <summary>Multiplies combat power; grows with scars (1..2.5).</summary>
+    public int Kills, Battles, Wounds, Captures, PlayerWins, PlayerLosses;
+    /// <summary>Multiplies combat power; grows with wounds (1..2.5).</summary>
     public float Toughness = 1;
     /// <summary>Against the player.</summary>
     public float Grudge;
@@ -108,9 +108,9 @@ public sealed class Leader
     public float this[Axis a] { get => Axes[(int)a]; set => Axes[(int)a] = value; }
 
     /// <summary>
-    /// What the faction's war host respects: battles, kills, scars, places taken, wins over the player.
+    /// What the faction's war host respects: battles, kills, wounds, places taken, wins over the player.
     /// </summary>
-    public float Renown => Battles + 0.25f * Kills + 2.0f * Scars + 3.0f * Captures + 5.0f * PlayerWins;
+    public float Renown => Battles + 0.25f * Kills + 2.0f * Wounds + 3.0f * Captures + 5.0f * PlayerWins;
 }
 
 /// <summary>What a band is doing.</summary>
@@ -202,6 +202,8 @@ public enum EventType
     Escape,
     Rival,
     Warlord,
+    /// <summary>The first band of an attacker began a siege of a place (added for the war story, F0; appended so saves keep their numbers).</summary>
+    SiegeBegan,
 }
 
 /// <summary>
@@ -234,6 +236,11 @@ public sealed class CoreConfig
     public float ExternalArrival = 1500;
     /// <summary>Every faction hostile to every other.</summary>
     public bool AllOutWar;
+    /// <summary>
+    /// F1: a war host's leader leads from behind the line (a quarter of the risk of falling in a fight) and, when his band is wiped, rides
+    /// out three times in four and takes the strongest band left. Off = the reference's rules.
+    /// </summary>
+    public bool WarlordsSurvive;
 }
 
 /// <summary>

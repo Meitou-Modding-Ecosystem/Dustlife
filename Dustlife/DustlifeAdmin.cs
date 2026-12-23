@@ -1,0 +1,167 @@
+// Dustlife (A-Life for Kenshi) for Meitou: the `dustlife` console command (status, on|off, reset, reload, war, bands, siege). Author:
+// PZA. Licence: GPLv3 or later.
+using System.Numerics;
+using System.Text;
+using Dustlife.Core;
+using Dustlife.Game;
+using Meitou.Simulation;
+
+namespace Dustlife;
+
+public sealed partial class DustlifeSystem
+{
+    public static readonly string[] AdminSubcommands = ["on", "off", "reset", "reload", "war", "bands", "siege", "town", "plans"];
+
+    public const string AdminUsage = "dustlife help|status|war|bands|siege <town>|town <town>|plans|on|off|reset [--yes]|reload";
+
+    public const string AdminHelp = """
+        Dustlife admin commands (help and status: anyone; the rest: single player, the server, or a player on the server's pza-admins.txt)
+          dustlife status          version, on or off, the war in one line
+          dustlife war             the factions, the places they hold and their war bands
+          dustlife bands           the war bands by what they are doing, and the nearest to the players
+          dustlife siege <town>    who holds a town and who besieges it
+          dustlife town <town>     war wear, pending ruins/restorations and override state of a town
+          dustlife plans [give]    the attacks being planned (give: puts stolen war orders in your bag, for tests)
+          dustlife on | off        run or stop the war in this world (saved with the world)
+          dustlife reset [--yes]   start a new war in this world (without --yes: says what it would clear)
+          dustlife reload          nothing to re-read: the settings are live and Dustlife reads no data files of its own
+        README: "Admin commands".
+        """;
+
+    static readonly WeakReference<DustlifeSystem?> LocalSystem = new(null);
+    static long s_localTick = long.MinValue / 2;
+
+    /// <summary>The status line, from this machine's own world; a joined player has none.</summary>
+    public static string LocalStatus(string version, long tick) =>
+        LocalSystem.TryGetTarget(out var system) && system != null && Math.Abs(tick - s_localTick) < 600
+            ? $"Dustlife {version}: {system.Status()}"
+            : $"Dustlife {version}: runs on the server (the war is not sent to players; admins can ask with `dustlife war`)";
+
+    public void Inputs(Meitou.Simulation.World world, IReadOnlyList<SimCommand> commands)
+    {
+        LocalSystem.SetTarget(this);
+        s_localTick = world.Tick;
+        for (int i = 0; i < commands.Count; i++)
+            if (commands[i] is PzaAdminCommand c) PzaAdmin.Handle(world, c, log, words => Admin(words));
+    }
+
+    internal string Status()
+    {
+        string on = admin?.Off == true ? "off (dustlife off, saved with the world)" : !settings.Enabled ? "off (the Dustlife war setting)" : "on";
+        if (_war is not { } w) return $"{on}; no war yet";
+        int alive = w.Bands.Count(b => b.Alive), marching = w.Bands.Count(b => b.Alive && b.State == BandState.Moving);
+        return $"{on}; day {(int)(w.Now / 24)}: {w.Places.Count} places, {w.Factions.Count} factions, {alive} war bands ({marching} marching), " +
+               $"{w.BesiegedPlaces().Count} towns besieged, {_squads?.SquadOf.Count ?? 0} squads in the game";
+    }
+
+    internal string Admin(string[] words)
+    {
+        string sub = words[0].ToLowerInvariant();
+        switch (sub)
+        {
+            case "on":
+            case "off":
+                if (admin == null) return "no switch in this world";
+                admin.Off = sub == "off";
+                return admin.Off ? "the war stops in this world (saved with the world)" : "the war runs again";
+            case "reload":
+                return "nothing to re-read: the settings are live and Dustlife reads no data files of its own";
+            case "reset":
+                return Reset(words.Contains("--yes"));
+        }
+        if (_war is not { } w) return "no war yet";
+        return sub switch
+        {
+            "war" => Overview(w),
+            "bands" => Bands(w),
+            "siege" => Siege(w, string.Join(' ', words.Skip(1))),
+            "plans" => PlansCommand(w, words),
+            "town" => TownState(w, string.Join(' ', words.Skip(1))),
+            _ => "no such subcommand",
+        };
+    }
+
+    string Reset(bool yes)
+    {
+        if (_war is not { } w) return "nothing to clear: no war yet";
+        int squads = _squads?.SquadOf.Count ?? 0;
+        if (!yes) return $"would clear this world's war ({w.Bands.Count(b => b.Alive)} bands, {w.Places.Count} places' holders, its news) and start a new one; " +
+                         $"{squads} squads are in the game. Say `dustlife reset --yes`";
+        int back = 0;
+        if (_squads != null && _host != null)
+            foreach (int squad in _squads.SquadOf.Values.ToList())
+                if (_host.GiveBack(squad)) back++;
+        DustlifeApi.NewWorld();
+        _war = null;
+        _rel = null;
+        _squads = null;
+        _host = null;
+        _rivalry = null;
+        _pendingSave = null;
+        _failed = false;
+        _twr = new WastelandLink();
+        _outlaws = new OutlawLink();
+        _composer = new ComposerLink();
+        _impact = new TownImpact();
+        _overrides = new TownOverrides();
+        _impactHost = null;
+        _overrideHost = null;
+        _siteOfPlace = null;
+        _placeOfSite = null;
+        return $"the war is cleared; a new one starts at once ({back} of {squads} squads taken back, the rest stay ordinary squads)";
+    }
+
+    static string Named(Core.World w, int faction) => faction >= 0 && faction < w.Factions.Count ? w.Factions[faction].Name : "nobody";
+
+    static string Overview(Core.World w)
+    {
+        var rows = w.Factions.Select((f, i) => (f, i, places: w.Places.Count(p => p.Owner == i), bands: w.Bands.Count(b => b.Alive && b.Faction == i)))
+            .Where(r => !r.f.Fauna && r.places > 0).OrderByDescending(r => r.places).ThenByDescending(r => r.bands).ToList();
+        var top = string.Join("; ", rows.Take(10).Select(r => $"{r.f.Name}: {r.places} places, {r.bands} bands"));
+        return rows.Count > 10 ? $"{top}; and {rows.Count - 10} more factions" : top;
+    }
+
+    static string Bands(Core.World w)
+    {
+        var alive = w.Bands.Where(b => b.Alive).ToList();
+        string states = string.Join(", ", alive.GroupBy(b => b.State).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key.ToString().ToLowerInvariant()}"));
+        if (w.PlayerPos.Count == 0) return $"{alive.Count} bands: {states}";
+        var near = alive.Select(b => (b, d: w.NearestPlayerDist(b.Pos))).OrderBy(r => r.d).Take(5)
+            .Select(r => $"{Named(w, r.b.Faction)} {r.b.Role.ToString().ToLowerInvariant()} of {r.b.Size}, {r.b.State.ToString().ToLowerInvariant()}, {r.d:0} away");
+        return $"{alive.Count} bands: {states}; nearest the players: {string.Join("; ", near)}";
+    }
+
+    static string Siege(Core.World w, string town)
+    {
+        if (town.Length == 0)
+        {
+            var all = w.BesiegedPlaces().Select(w.PlaceById).OfType<Place>().Select(p => p.Name).Order().ToList();
+            return all.Count == 0 ? "no town is besieged" : $"besieged: {string.Join(", ", all)} (dustlife siege <town> for one)";
+        }
+        var place = w.Places.Find(p => p.Name.Equals(town, StringComparison.OrdinalIgnoreCase))
+                    ?? w.Places.Find(p => p.Name.Contains(town, StringComparison.OrdinalIgnoreCase));
+        if (place == null) return $"no town named '{town}'";
+        var besiegers = w.Bands.Where(b => b.Alive && b.State == BandState.Siege && b.Target == place.Id)
+            .Select(b => $"{Named(w, b.Faction)} ({b.Size})").ToList();
+        return $"{place.Name}, held by {Named(w, place.Owner)}: {(besiegers.Count == 0 ? "not besieged" : "besieged by " + string.Join(", ", besiegers) + SiegeTime(w, place.Id))}";
+    }
+
+    static string SiegeTime(Core.World w, int place) => (w.GetModule("warfare") as Modules.Warfare)?.SiegeLeft(w, place) is not { } t ? ""
+        : FormattableString.Invariant($"; it holds out {t.Holds / 24:0.0} more days, they stay {t.Stay / 24:0.0} more");
+
+    string TownState(Core.World w, string town)
+    {
+        if (town.Length == 0)
+            return $"{_impact.Summary()}; {_overrides.Summary()}";
+        var place = w.Places.Find(p => p.Name.Equals(town, StringComparison.OrdinalIgnoreCase))
+                    ?? w.Places.Find(p => p.Name.Contains(town, StringComparison.OrdinalIgnoreCase));
+        if (place == null) return $"no town named '{town}'";
+        string wear = _impact.Wear.TryGetValue(place.Key, out var pw)
+            ? $"wear {pw.SiegeDamage:0.00}, pending ruins {pw.PendingRuins}, pending restores {pw.PendingRestores}, peace {pw.PeaceHours:0.0}h"
+            : "pristine";
+        string over = _overrides.Pending.TryGetValue(place.Key, out var pend)
+            ? $"override pending ({(pend.Length == 0 ? "original" : pend)})"
+            : _overrides.Held.Contains(place.Key) ? "override held" : "no override";
+        return $"{place.Name} ({Named(w, place.Owner)}): {wear}; {over}";
+    }
+}
