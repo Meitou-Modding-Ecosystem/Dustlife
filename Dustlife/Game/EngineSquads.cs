@@ -39,7 +39,7 @@ public sealed class EngineSquads(Meitou.Simulation.World world, PopulationSystem
         foreach (var id in sq.Members)
         {
             if (!table.TryResolveNext(id, out int slot) || !table.Next[slot].Alive || table.Cold(slot) is not { } c) continue;
-            if (c.InCombat) return false;                      // they finish the fight first
+            if (c is { InCombat: true, Medical: not { Incapacitated: true } }) return false;     // they finish the fight first
             walkers.Add((id, table.Next[slot].Position));
         }
 
@@ -56,6 +56,54 @@ public sealed class EngineSquads(Meitou.Simulation.World world, PopulationSystem
 
         return any;
     }
+
+    /// <summary>The living members of a loaded squad.</summary>
+    IEnumerable<(Meitou.Simulation.CharacterId Id, int Slot, Meitou.Simulation.CharacterCold Cold)> Members(int squad)
+    {
+        if (world.Platoons.Find(squad) is not { SquadId: >= 0 } p || world.Squads.Find(p.SquadId) is not { } sq) yield break;
+        foreach (var id in sq.Members)
+            if (world.Characters.TryResolveNext(id, out int slot) && world.Characters.Next[slot].Alive && world.Characters.Cold(slot) is { IsPlayer: false } c)
+                yield return (id, slot, c);
+    }
+
+    static bool Fights(Meitou.Simulation.CharacterCold c) => c is { InCombat: true, Medical: not { Incapacitated: true } };
+
+    public bool Fighting(int squad) => Members(squad).Any(m => Fights(m.Cold));
+
+    /// <summary>Who each squad protects: the first one seen fighting, for as long as they fight.</summary>
+    readonly Dictionary<int, Meitou.Simulation.CharacterId> _defended = [];
+
+    public void Defend(int squad)
+    {
+        var all = Members(squad).ToList();
+        var fighting = all.Where(m => Fights(m.Cold)).Select(m => m.Id).ToList();
+        if (fighting.Count == 0) return;
+        if (!_defended.TryGetValue(squad, out var whom) || !fighting.Contains(whom)) _defended[squad] = whom = fighting[0];
+        foreach (var m in all)
+        {
+            var front = m.Cold.OrderQueue.Front;
+            if (m.Id == whom || Fights(m.Cold))
+            {
+                if (front?.Row == Meitou.Data.Gameplay.Ai.TaskType.MoveCusOrdered) m.Cold.OrderQueue.Clear();
+                continue;
+            }
+
+            if (m.Cold.Medical is { Incapacitated: true } || SquadRegistry.IsAnimal(m.Cold)) continue;
+            if (front is { Row: Meitou.Data.Gameplay.Ai.TaskType.Bodyguard } && front.Target == whom) continue;
+            world.GiveOrder(m.Id, Meitou.Data.Gameplay.Ai.TaskType.Bodyguard, whom);
+        }
+    }
+
+    public void StandDown(int squad)
+    {
+        _defended.Remove(squad);
+        foreach (var m in Members(squad))
+            if (m.Cold.OrderQueue.Front?.Row is Meitou.Data.Gameplay.Ai.TaskType.MoveCusOrdered or Meitou.Data.Gameplay.Ai.TaskType.Bodyguard) m.Cold.OrderQueue.Clear();
+    }
+
+    /// <summary>For <c>dustlife squads</c>: each member's id, whether they fight, their order, what they do and where they are.</summary>
+    public string Describe(int squad) => string.Join(" | ", Members(squad).Select(m => FormattableString.Invariant(
+        $"{m.Id.Slot}.{m.Id.Generation}{(m.Cold.InCombat ? " FIGHTS" : "")}{(m.Cold.Medical is { Incapacitated: true } ? " down" : "")} order {m.Cold.OrderQueue.Front?.Row.ToString() ?? "none"} does {m.Cold.Running?.Row.ToString() ?? "-"} at {world.Characters.Next[m.Slot].Position.X:0},{world.Characters.Next[m.Slot].Position.Z:0}")));
 
     public void SetHeld(int squad, bool held) => PopulationSystem.HoldPlatoon(world, squad, DustlifeMod.Id, held);
 

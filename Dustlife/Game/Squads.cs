@@ -45,6 +45,17 @@ public interface ISquadHost
     /// </summary>
     bool March(int squad, Vector2 goal) => false;
 
+    /// <summary>Whether anyone of a loaded squad who can stand is in combat.</summary>
+    bool Fighting(int squad) => false;
+
+    /// <summary>
+    /// Someone of a loaded squad is attacked: takes the walking orders off, and those not in the fight protect the one attacked.
+    /// </summary>
+    void Defend(int squad) { }
+
+    /// <summary>Takes Dustlife's orders off a loaded squad, so its members' own minds decide; it stays held.</summary>
+    void StandDown(int squad) { }
+
     /// <summary>Holds or releases the squad (a release lets its members' own minds run while loaded).</summary>
     void SetHeld(int squad, bool held) { }
 }
@@ -117,6 +128,39 @@ public sealed class Squads(SquadConfig cfg)
     /// <summary>Legs ordered to loaded squads.</summary>
     public long Marched;
     readonly HashSet<int> _arrived = [];
+
+    /// <summary>Steers left before a band that was in a fight is ordered on again; and the fights that took orders off a squad.</summary>
+    readonly Dictionary<int, int> _calm = [];
+    public const int CalmSteers = 5;
+    public long StoodDown;
+
+    /// <summary>
+    /// Runs about once a second, between syncs. An order beats every goal of a character's own mind, helping a squad mate included, so while
+    /// anyone of a squad in view fights, nobody of it walks on for us (0.9.2: before, the others finished their leg first). Only taking the
+    /// orders off is not enough: they missed the attack, and a mate with one attacker weighs less than their own patrol (live run 2026-12-23,
+    /// 1 or 2 of 15 fought), so they are told to protect it. After <see cref="CalmSteers"/> calm steers a marching band walks on.
+    /// </summary>
+    public void Steer(World w, ISquadHost host)
+    {
+        foreach (int gone in _calm.Keys.Where(k => !_squadOf.ContainsKey(k)).ToList()) _calm.Remove(gone);
+        foreach (var (bandId, squad) in _squadOf)
+        {
+            if (!host.Loaded(squad)) { _calm.Remove(bandId); continue; }
+            if (host.Fighting(squad))
+            {
+                if (_calm.TryAdd(bandId, CalmSteers)) StoodDown++;
+                _calm[bandId] = CalmSteers;
+                host.Defend(squad);
+            }
+            else if (_calm.TryGetValue(bandId, out int left))
+            {
+                if (left > 1) { _calm[bandId] = left - 1; continue; }
+                _calm.Remove(bandId);
+                host.StandDown(squad);
+                if (!host.HoldStopsLoaded && w.FindBand(bandId) is { Alive: true, State: BandState.Moving or BandState.Retreat } b && host.March(squad, b.TargetPos)) Marched++;
+            }
+        }
+    }
 
     /// <summary>Whether the game could take squads back at the last sync.</summary>
     public bool CanGiveBack;
@@ -193,7 +237,7 @@ public sealed class Squads(SquadConfig cfg)
                 if (host.Loaded(squad))
                 {
                     _walked.Add(bandId);
-                    if (host.March(squad, b.TargetPos)) Marched++;
+                    if (!_calm.ContainsKey(bandId) && host.March(squad, b.TargetPos)) Marched++;
                     continue;
                 }
 
@@ -396,6 +440,6 @@ public sealed class Squads(SquadConfig cfg)
         string near = float.IsNaN(Nearest) ? "none" : Nearest.ToString("0", CultureInfo.InvariantCulture);
         string last = string.IsNullOrEmpty(refusal) ? "" : " (last: " + refusal + ")";
         return FormattableString.Invariant(
-            $"real squads: {HandedOver} handed over, {_squadOf.Count} in the game now, {LostWithSquad} lost with their squad, {Dismissed} done, {Marched} legs walked in view, {Relinked} found again, {GiveBackText()}, {LoadedText()}; of {Syncs} syncs: {NoPlayers} with none of the player's people, {AtCap} at the cap of {Cfg.MaxSquads}, {NoMarching} with no band marching, {NoTemplate} with no squad template, {OutOfRing} with none {Cfg.MinRadius:0} to {Cfg.HandOverRadius:0} away (nearest {near}), {SpawnRefused} spawns refused{last}, {HeldByGate} held back by the shared limits");
+            $"real squads: {HandedOver} handed over, {_squadOf.Count} in the game now, {LostWithSquad} lost with their squad, {Dismissed} done, {Marched} legs walked in view, {StoodDown} fights joined, {Relinked} found again, {GiveBackText()}, {LoadedText()}; of {Syncs} syncs: {NoPlayers} with none of the player's people, {AtCap} at the cap of {Cfg.MaxSquads}, {NoMarching} with no band marching, {NoTemplate} with no squad template, {OutOfRing} with none {Cfg.MinRadius:0} to {Cfg.HandOverRadius:0} away (nearest {near}), {SpawnRefused} spawns refused{last}, {HeldByGate} held back by the shared limits");
     }
 }
