@@ -1,7 +1,9 @@
 # Dustlife for Meitou
 
-> **Version 0.9.2** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
+> **Version 0.9.3** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
 >
+> - **0.9.3:** when one of a marching war band is attacked, the whole band stops and protects them, then marches on (before, the others
+>   walked on); new `dustlife squads` command: each member's order, and who is fighting.
 > - **0.9.2:** in all of Kenshi's languages (German, Spanish, French, Italian, Japanese, Korean, Brazilian Portuguese, Russian, Simplified
 >   Chinese): settings, war news, map markers, siege and war-plan messages and the stolen orders.
 > - **0.9.1:** off-screen town takeovers are off by default (towns that already switched stay as they are); with PZA's Supply Lines running,
@@ -130,6 +132,7 @@ Type `dustlife` in the game's console (Meitou 0.25.0 or later).
 | `dustlife war` | admin | factions, the places they hold, their war bands |
 | `dustlife bands` | admin | war bands by state, and the nearest to the players |
 | `dustlife siege [town]` | admin | besieged towns, or one town's holder and besiegers |
+| `dustlife squads` | admin | the war bands that are real squads now: each member's order, and who is fighting |
 | `dustlife town [town]` | admin | summary of town wear and takeovers, or one town's wear, pending ruins/restores and override hold |
 
 **Who is an admin.** Single player, or the server's own console. In a multiplayer game (Meitou 0.27.1 nightlies), a player whose identity

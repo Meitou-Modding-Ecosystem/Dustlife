@@ -10,9 +10,9 @@ namespace Dustlife;
 
 public sealed partial class DustlifeSystem
 {
-    public static readonly string[] AdminSubcommands = ["on", "off", "reset", "reload", "war", "bands", "siege", "town", "plans"];
+    public static readonly string[] AdminSubcommands = ["on", "off", "reset", "reload", "war", "bands", "siege", "town", "plans", "squads"];
 
-    public const string AdminUsage = "dustlife help|status|war|bands|siege <town>|town <town>|plans|on|off|reset [--yes]|reload";
+    public const string AdminUsage = "dustlife help|status|war|bands|siege <town>|town <town>|plans|squads|on|off|reset [--yes]|reload";
 
     public const string AdminHelp = """
         Dustlife admin commands (help and status: anyone; the rest: single player, the server, or a player on the server's pza-admins.txt)
@@ -20,6 +20,7 @@ public sealed partial class DustlifeSystem
           dustlife war             the factions, the places they hold and their war bands
           dustlife bands           the war bands by what they are doing, and the nearest to the players
           dustlife siege <town>    who holds a town and who besieges it
+          dustlife squads          the war bands that are real squads now: each member's order, and who is fighting
           dustlife town <town>     war wear, pending ruins/restorations and override state of a town
           dustlife plans [give]    the attacks being planned (give: puts stolen war orders in your bag, for tests)
           dustlife on | off        run or stop the war in this world (saved with the world)
@@ -76,9 +77,17 @@ public sealed partial class DustlifeSystem
             "bands" => Bands(w),
             "siege" => Siege(w, string.Join(' ', words.Skip(1))),
             "plans" => PlansCommand(w, words),
+            "squads" => SquadsInGame(),
             "town" => TownState(w, string.Join(' ', words.Skip(1))),
             _ => "no such subcommand",
         };
+    }
+
+    string SquadsInGame()
+    {
+        if (_squads is not { SquadOf.Count: > 0 } live || _host is not Game.EngineSquads host || _war is not { } w) return "no war bands are real squads now";
+        return string.Join("\n", live.SquadOf.Select(s => $"band {s.Key} ({Named(w, w.FindBand(s.Key)?.Faction ?? -1)}, " +
+            $"{w.FindBand(s.Key)?.State.ToString().ToLowerInvariant() ?? "gone"}): {(host.Loaded(s.Value) ? host.Describe(s.Value) : "out of sight")}"));
     }
 
     string Reset(bool yes)

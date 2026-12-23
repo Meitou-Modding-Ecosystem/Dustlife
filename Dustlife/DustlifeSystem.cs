@@ -40,6 +40,9 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
     RivalryLink? _rivalry;
     readonly LateBind _twrBind = new(), _composerBind = new();
     bool _supplySaid;
+    /// <summary>How often the squads in view are looked at for a fight (ticks).</summary>
+    const long SteerTicks = 60;
+    long _lastSteer = long.MinValue / 2;
     int _summaryDay = -1;
     int _clans = 1;
     IReadOnlySet<int> _clanSet = new HashSet<int>();
@@ -105,6 +108,12 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
         {
             if (_rivalry != null) _squads.Gate = _rivalry.Bind(world) ? _rivalry : null;
             _squads.Sync(_war, _host, _war.PlayerPos);
+        }
+
+        if (_squads != null && _host != null && world.Tick - _lastSteer is >= SteerTicks or < 0)
+        {
+            _lastSteer = world.Tick;
+            _squads.Steer(_war, _host);
         }
 
         var fresh = DrainFreshEvents();

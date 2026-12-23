@@ -251,6 +251,58 @@ public sealed class PlansAndSupplyTests
         Assert.Equal((3, sends + 1), (game.Marches, game.Sends));
     }
 
+    sealed class FightHost : ISquadHost
+    {
+        public bool InFight, IsLoaded = true, Ordered;
+        public int Marches;
+        public int Spawn(int faction, string template, int home, Vector2 at, Vector2 goal, string tag) => 7;
+        public void Send(int squad, Vector2 goal) { }
+        public (bool Dead, int Size, Vector2 Pos)? Look(int squad) => (false, 4, new Vector2(30000, 0));
+        public IEnumerable<(int Squad, string Tag)> Tagged() => [];
+        public bool Loaded(int squad) => IsLoaded;
+        public bool March(int squad, Vector2 goal) { Marches++; return Ordered = true; }
+        public bool Fighting(int squad) => InFight;
+        public bool Guarding;
+        public void Defend(int squad) => (Ordered, Guarding) = (false, true);
+        public void StandDown(int squad) => Ordered = Guarding = false;
+    }
+
+    [Fact]
+    public void An_attacked_squad_loses_its_walking_orders_and_walks_on_once_it_is_calm()
+    {
+        var w = new World();
+        int hn = w.AddFaction(Lore.HolyNation, "Holy Nation", false, false), sk = w.AddFaction(Lore.Shek, "Shek", false, false);
+        int stack = w.AddPlace("stack", "Stack", Vector2.Zero, PlaceKind.Base, 3, hn);
+        w.AddModule(new Warfare(new WarfareConfig { SeedGarrisons = false }));
+        w.StartNew();
+        w.Send(w.FindBand(w.SpawnBand(sk, -1, BandRole.Traveller, new Vector2(30000, 0), "warfare"))!, stack, BandRole.Traveller);
+        var game = new FightHost();
+        var squads = new Squads(Lore.Squads());
+        void Sync() => squads.Sync(w, game, [new Vector2(30000, 5000)]);
+        Sync();
+        Sync();
+        Assert.True(game.Ordered);
+        squads.Steer(w, game);
+        Assert.True(game.Ordered);                                          // nobody fights: the order stays
+
+        game.InFight = true;
+        squads.Steer(w, game);
+        Assert.Equal((false, true), (game.Ordered, game.Guarding));
+        Assert.Equal(1, squads.StoodDown);
+        int marches = game.Marches;
+        game.InFight = false;                                               // a gap in the fight, shorter than the calm
+        for (int i = 0; i < Squads.CalmSteers - 1; i++) squads.Steer(w, game);
+        Sync();                                                             // a sync in the gap sends nobody off either
+        game.InFight = true;
+        squads.Steer(w, game);
+        Assert.Equal((marches, false, 1L), (game.Marches, game.Ordered, squads.StoodDown));
+
+        game.InFight = false;
+        for (int i = 0; i < Squads.CalmSteers; i++) squads.Steer(w, game);
+        Assert.False(game.Guarding);
+        Assert.Equal((marches + 1, true), (game.Marches, game.Ordered));    // calm: it walks on without waiting for the next sync
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
