@@ -180,6 +180,7 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
                 _pendingSave = null;
             }
 
+            _war.Text = DustlifeText.War();                                  // the news in the game's language
             if (!loaded)
             {
                 _war.Rng.State = world.Seed == 0 ? 0x9E3779B97F4A7C15UL : world.Seed ^ 0xD057_11FE_0000_0001UL;

@@ -1,6 +1,7 @@
 // Dustlife (A-Life for Kenshi) for Meitou: world map markers (Overview Map tab). Author: PZA. Licence: GPLv3 or later.
 using System.Numerics;
 using Dustlife.Core;
+using GutenStructure.Localisation;
 using Meitou.Game.Ui;
 
 namespace Dustlife.Game;
@@ -40,13 +41,16 @@ sealed class DustlifeMapUi(string id, DustlifeSettings settings) : IUiExtension
 
         foreach (var s in view.Sieges)
         {
-            string tip = $"{s.PlaceName} (Under Siege)\nBesieger: {s.BesiegerName} ({s.BesiegerBands} {(s.BesiegerBands == 1 ? "band" : "bands")})\nDefender: {s.HolderName}";
-            if (s.HoldsHours >= 0 && s.StayHours >= 0) tip += $"\nThe town holds out: {About(s.HoldsHours)}\nThe besiegers can stay: {About(s.StayHours)}";
+            string tip = ModText.Format("{1} (Under Siege)", s.PlaceName)
+                + "\n" + ModText.Format("Besieger: {1} ({2})", s.BesiegerName, Bands(s.BesiegerBands))
+                + "\n" + ModText.Format("Defender: {1}", s.HolderName);
+            if (s.HoldsHours >= 0 && s.StayHours >= 0)
+                tip += "\n" + ModText.Format("The town holds out: {1}", About(s.HoldsHours)) + "\n" + ModText.Format("The besiegers can stay: {1}", About(s.StayHours));
             markers.Add(new UiMapMarker(
                 new Vector2(s.X, s.Z),
                 "Town",
                 SiegeColour,
-                $"{s.PlaceName} [SIEGE]",
+                ModText.Format("{1} [SIEGE]", s.PlaceName),
                 tip,
                 FromLevel: 0,
                 Scale: 1.3f));
@@ -57,8 +61,8 @@ sealed class DustlifeMapUi(string id, DustlifeSettings settings) : IUiExtension
                 new Vector2(p.X, p.Z),
                 "Town",
                 ColourOf(p.FactionKey),
-                $"{p.TargetName} [ATTACK PLANNED]",
-                $"{p.TargetName} (Attack planned)\nAttacker: {p.FactionName} ({p.Bands} {(p.Bands == 1 ? "band" : "bands")} from {p.FromName})\nDefender: {p.HolderName}\nMarches: {(p.InHours <= 0 ? "any hour now" : "in " + About(p.InHours))}\nFrom stolen war orders",
+                ModText.Format("{1} [ATTACK PLANNED]", p.TargetName),
+                PlanTip(p),
                 FromLevel: 0,
                 Scale: 1.2f));
 
@@ -70,7 +74,8 @@ sealed class DustlifeMapUi(string id, DustlifeSettings settings) : IUiExtension
                 PlaceKind.Resource => "Outpost",
                 _ => "Ruin",
             };
-            string tip = $"{p.PlaceName} (Captured)\nHolder: {p.HolderName}\nFormerly: {p.OrigHolderName}";
+            string tip = ModText.Format("{1} (Captured)", p.PlaceName) + "\n" + ModText.Format("Holder: {1}", p.HolderName)
+                + "\n" + ModText.Format("Formerly: {1}", p.OrigHolderName);
             markers.Add(new UiMapMarker(
                 new Vector2(p.X, p.Z),
                 group,
@@ -83,18 +88,27 @@ sealed class DustlifeMapUi(string id, DustlifeSettings settings) : IUiExtension
 
         foreach (var b in view.Marching)
         {
-            string role = b.Role switch { BandRole.Invader => "Warband", BandRole.Traveller => "Supply column", _ => "Patrol" };
-            string tip = $"{b.FactionName} {role} ({b.Size})";
-            if (b.LeaderName.Length > 0) tip += $"\nLeader: {b.LeaderName}";
-            if (b.TargetName.Length > 0) tip += $"\nTarget: {b.TargetName}";
-            if (b.Role == BandRole.Traveller) tip += "\nFeeds the siege: destroy it and the besiegers leave sooner";
-            if (b.LiveSquad) tip += "\nActive squad near you";
+            string tip = b.Role switch
+            {
+                BandRole.Invader => ModText.Format("{1} Warband ({2})", b.FactionName, b.Size),
+                BandRole.Traveller => ModText.Format("{1} Supply column ({2})", b.FactionName, b.Size),
+                _ => ModText.Format("{1} Patrol ({2})", b.FactionName, b.Size),
+            };
+            if (b.LeaderName.Length > 0) tip += "\n" + ModText.Format("Leader: {1}", b.LeaderName);
+            if (b.TargetName.Length > 0) tip += "\n" + ModText.Format("Target: {1}", b.TargetName);
+            if (b.Role == BandRole.Traveller) tip += "\n" + ModText.Get("Feeds the siege: destroy it and the besiegers leave sooner");
+            if (b.LiveSquad) tip += "\n" + ModText.Get("Active squad near you");
 
             markers.Add(new UiMapMarker(
                 new Vector2(b.X, b.Z),
                 "Movement",
                 ColourOf(b.FactionKey),
-                b.Role switch { BandRole.Invader => $"{b.FactionName} ({b.Size})", BandRole.Traveller => $"{b.FactionName} supplies", _ => null },
+                b.Role switch
+                {
+                    BandRole.Invader => $"{b.FactionName} ({b.Size})",
+                    BandRole.Traveller => ModText.Format("{1} supplies", b.FactionName),
+                    _ => null,
+                },
                 tip,
                 FromLevel: 1,
                 Scale: 0.75f));
@@ -103,7 +117,25 @@ sealed class DustlifeMapUi(string id, DustlifeSettings settings) : IUiExtension
         return markers;
     }
 
-    static string About(double hours) => hours < 24 ? "less than a day" : (int)Math.Round(hours / 24) is 1 ? "about a day" : $"about {(int)Math.Round(hours / 24)} days";
+    static string PlanTip(PlanView p)
+    {
+        string bands = p.Bands == 1 ? ModText.Format("1 band from {1}", p.FromName) : ModText.Format("{1} bands from {2}", p.Bands, p.FromName);
+        string marches = p.InHours <= 0 ? ModText.Get("Marches: any hour now") : ModText.Format("Marches: in {1}", About(p.InHours));
+        return ModText.Format("{1} (Attack planned)", p.TargetName)
+            + "\n" + ModText.Format("Attacker: {1} ({2})", p.FactionName, bands)
+            + "\n" + ModText.Format("Defender: {1}", p.HolderName)
+            + "\n" + marches
+            + "\n" + ModText.Get("From stolen war orders");
+    }
+
+    static string Bands(int n) => n == 1 ? ModText.Get("1 band") : ModText.Format("{1} bands", n);
+
+    static string About(double hours)
+    {
+        if (hours < 24) return ModText.Get("less than a day");
+        int days = (int)Math.Round(hours / 24);
+        return days == 1 ? ModText.Get("about a day") : ModText.Format("about {1} days", days);
+    }
 
     static Vector4 ColourOf(string factionKey) => factionKey switch
     {
