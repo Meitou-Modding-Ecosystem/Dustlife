@@ -1,7 +1,9 @@
 # Dustlife for Meitou
 
-> **Version 0.9.1** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
+> **Version 0.9.2** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
 >
+> - **0.9.2:** in all of Kenshi's languages (German, Spanish, French, Italian, Japanese, Korean, Brazilian Portuguese, Russian, Simplified
+>   Chinese): settings, war news, map markers, siege and war-plan messages and the stolen orders.
 > - **0.9.1:** off-screen town takeovers are off by default (towns that already switched stay as they are); with PZA's Supply Lines running,
 >   Dustlife leaves mines, farms and ruins to its rebuilding from delivered materials and only repairs towns.
 > - **0.9.0:** war plans (an attack on a held town is planned 2 to 4 days ahead; the Shinobi Thieves sell the stolen orders, and holding them
@@ -138,7 +140,8 @@ shows identities (the whole `key_` value; the server log's join line cuts it sho
 
 - `engine/`: MeitouClient as a git submodule, pinned to the engine commit the mod builds against. After a pull that moves it:
   `git submodule update --init`.
-- `Dustlife/`: the mod's project and `meitou.json`. `Dustlife.Tests/`: its tests (synthetic worlds, no game install needed).
+- `Dustlife/`: the mod's project and `meitou.json`; `Dustlife/Locale/`: its translations, one catalogue per Kenshi language, English text as key
+  ([translations](https://github.com/TheIvoryDisaster/GutenStructure/blob/beta/docs/translations.md)). `Dustlife.Tests/`: its tests (synthetic worlds, no game install needed).
 - `meitou.lock.json`: the framework releases the mods build against
   ([framework lock](https://github.com/TheIvoryDisaster/GutenStructure/blob/beta/docs/framework-lock.md)); the Framework update workflow moves it
   to new releases and merges when CI passes ([framework update](https://github.com/TheIvoryDisaster/GutenStructure/blob/beta/docs/framework-update.md)).

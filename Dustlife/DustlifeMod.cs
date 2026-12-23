@@ -2,6 +2,7 @@
 using System.Reflection;
 using System.Runtime.Loader;
 using Dustlife.Game;
+using GutenStructure.Localisation;
 using Meitou.Modding;
 using Meitou.Simulation;
 using Meitou.Simulation.Population;
@@ -9,10 +10,38 @@ using Meitou.Simulation.Population;
 namespace Dustlife;
 
 /// <summary>
-/// The mod's entry, named by "entry" in meitou.json (RivalryCore#29): its settings and its world system (<see cref="DustlifeSystem"/>).
+/// The mod's entry, named by "entry" in meitou.json (RivalryCore#29): its settings and its world system (<see cref="DustlifeSystem"/>), and
+/// in its data phase the stolen orders' name and description in the game's language.
 /// </summary>
-public sealed class DustlifeMod : IMod
+public sealed class DustlifeMod : IMod, IModDataPhase
 {
+    /// <summary>
+    /// The stolen orders' name as <c>DustlifeMeitou.mod</c> writes it (tools/make_data_mod.py).
+    /// </summary>
+    internal const string OrdersName = "Stolen War Orders";
+
+    /// <summary>
+    /// The stolen orders' description as <c>DustlifeMeitou.mod</c> writes it (tools/make_data_mod.py).
+    /// </summary>
+    internal const string OrdersDescription = "Marching orders with the seal cut off: which town, how many men, and the day. Somebody will be hanged for "
+        + "losing these. Pick them up and the attack is marked on your World Map (the paper is used up).";
+
+    /// <summary>
+    /// Renames the stolen orders into the game's language: a record a mod's data file adds is not translated by the game. Nothing in English,
+    /// nor when the data file is missing.
+    /// </summary>
+    public void EditData(ModDataContext context)
+    {
+        string name = ModText.Get(OrdersName), description = ModText.Get(OrdersDescription);
+        if (name == OrdersName && description == OrdersDescription) return;
+        if (context.Data.Find(EngineOrders.Record) is null) return;
+
+        var orders = context.Edit(EngineOrders.Record);
+        orders.Name = name;
+        orders.Flags |= 2;
+        orders.Strings["description"] = description;
+    }
+
     /// <summary>
     /// The mod's manifest id.
     /// </summary>
@@ -31,6 +60,7 @@ public sealed class DustlifeMod : IMod
         string version = typeof(DustlifeMod).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "?";
         int plus = version.IndexOf('+');
         if (plus >= 0) version = version[..plus];
+        ModText.Register(context);
         context.Log($"v{version} - Dustlife (A-Life for Kenshi) for Meitou, by PZA: the war runs off screen, and its marching bands near you become the game's squads");
         var settings = new DustlifeSettings();
         context.AddSettings(settings);

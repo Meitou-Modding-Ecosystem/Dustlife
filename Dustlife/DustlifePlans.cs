@@ -1,8 +1,8 @@
 // Dustlife (A-Life for Kenshi) for Meitou: war plans and siege food in the running world (0.9.0). Author: PZA. Licence: GPLv3 or later.
-using System.Globalization;
 using Dustlife.Core;
 using Dustlife.Game;
 using Dustlife.Modules;
+using GutenStructure.Localisation;
 using Meitou.Simulation;
 using Meitou.Simulation.Trading;
 
@@ -46,7 +46,8 @@ public sealed partial class DustlifeSystem
             if (orders.TakeCarried(clans))
             {
                 Tell(world, war.RevealPlan(w) is { } p ? PlanText(w, p)
-                    : war.OpenPlans(w).Any(x => x.Known) ? "These orders say nothing you didn't know." : "These orders are out of date: that attack has already marched or been called off.");
+                    : war.OpenPlans(w).Any(x => x.Known) ? ModText.Get("These orders say nothing you didn't know.")
+                    : ModText.Get("These orders are out of date: that attack has already marched or been called off."));
                 _nextStockHour = 0;
                 DustlifeView.Publish(DustlifeView.Capture(w));
             }
@@ -54,14 +55,15 @@ public sealed partial class DustlifeSystem
 
         foreach (var end in war.TakePlanEnds())
             Tell(world, end.Marched
-                ? $"{Named(w, end.Faction)} have marched on {w.Places[end.Target].Name}, as their orders said."
-                : $"{Named(w, end.Faction)} have called off their attack on {w.Places[end.Target].Name}.");
+                ? ModText.Format("{1} have marched on {2}, as their orders said.", Named(w, end.Faction), w.Places[end.Target].Name)
+                : ModText.Format("{1} have called off their attack on {2}.", Named(w, end.Faction), w.Places[end.Target].Name));
 
         foreach (var (place, hours) in _fedNow)
         {
             double days = Math.Abs(hours) / 24;
-            string much = days >= 0.95 ? Days(days) : $"{Math.Max(1, (int)Math.Round(days * 24))} hours";
-            Tell(world, hours > 0 ? $"The food you sold lets {w.Places[place].Name} hold out about {much} longer." : $"The food you bought costs {w.Places[place].Name} about {much} of its siege stores.");
+            string much = days >= 0.95 ? DustlifeText.Days(days) : DustlifeText.Hours(days * 24);
+            Tell(world, hours > 0 ? ModText.Format("The food you sold lets {1} hold out about {2} longer.", w.Places[place].Name, much)
+                : ModText.Format("The food you bought costs {1} about {2} of its siege stores.", w.Places[place].Name, much));
         }
 
         _fedNow.Clear();
@@ -75,10 +77,15 @@ public sealed partial class DustlifeSystem
         log(text);
     }
 
-    static string Days(double days) => Math.Max(1, (int)Math.Round(days)) is 1 ? "1 day" : ((int)Math.Round(days)).ToString(CultureInfo.InvariantCulture) + " days";
-
-    static string PlanText(Core.World w, WarPlan p) =>
-        $"War orders: {Named(w, p.Faction)} will march from {w.Places[p.From].Name} on {w.Places[p.Target].Name} in about {Days((p.MarchAt - w.Now) / 24)}, with {p.Bands} {(p.Bands == 1 ? "band" : "bands")}. It is marked on your map.";
+    static string PlanText(Core.World w, WarPlan p)
+    {
+        string faction = Named(w, p.Faction), from = w.Places[p.From].Name, target = w.Places[p.Target].Name;
+        string when = DustlifeText.Days((p.MarchAt - w.Now) / 24);
+        return p.Bands == 1
+            ? ModText.Format("War orders: {1} will march from {2} on {3} in about {4}, with 1 band. It is marked on your map.", faction, from, target, when)
+            : ModText.Format("War orders: {1} will march from {2} on {3} in about {4}, with {5} bands. It is marked on your map.", faction, from, target, when,
+                p.Bands);
+    }
 
     /// <summary>
     /// Food the player's people trade in a besieged town's shops changes how long it holds out. Only this system's own state changes here (the
