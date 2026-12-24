@@ -68,42 +68,71 @@ public sealed class EngineSquads(Meitou.Simulation.World world, PopulationSystem
 
     static bool Fights(Meitou.Simulation.CharacterCold c) => c is { InCombat: true, Medical: not { Incapacitated: true } };
 
-    public bool Fighting(int squad) => Members(squad).Any(m => Fights(m.Cold));
+    /// <summary>Anyone of it fights or is attacked: a member on the march takes blows without fighting back, its order goes first.</summary>
+    public bool Fighting(int squad) => Members(squad).Any(m => Fights(m.Cold) || UnderAttack(m.Slot, m.Cold));
 
-    /// <summary>Who each squad protects: the first one seen fighting, for as long as they fight.</summary>
-    readonly Dictionary<int, Meitou.Simulation.CharacterId> _defended = [];
-
+    /// <summary>
+    /// A bodyguard only joins in while the one it guards (or itself) has an attacker within arm's reach, so the band guards those who are
+    /// attacked, or hunted by someone a member fights (a victim running away), each member the nearest of them. Somebody who merely fights
+    /// won't do: with the band guarding a member who had run up to the attacker while the attacker went for another one, 12 of 15 stood
+    /// beside the fight (live runs 2026-12-23). Only while nobody is after a member do they go to whoever fights.
+    /// </summary>
     public void Defend(int squad)
     {
         var all = Members(squad).ToList();
-        var fighting = all.Where(m => Fights(m.Cold)).Select(m => m.Id).ToList();
-        if (fighting.Count == 0) return;
-        if (!_defended.TryGetValue(squad, out var whom) || !fighting.Contains(whom)) _defended[squad] = whom = fighting[0];
+        var fighting = all.Where(m => Fights(m.Cold)).ToList();
+        var hunted = Hunted(fighting.Select(m => m.Slot));
+        var needy = all.Where(m => UnderAttack(m.Slot, m.Cold) || hunted.Contains(m.Slot) && m.Cold.Medical is not { Incapacitated: true }).ToList();
+        if (needy.Count == 0) needy = fighting;
+        if (needy.Count == 0) return;
+
         foreach (var m in all)
         {
             var front = m.Cold.OrderQueue.Front;
-            if (m.Id == whom || Fights(m.Cold))
+            if (Fights(m.Cold) || needy.Any(n => n.Id == m.Id))
             {
                 if (front?.Row == Meitou.Data.Gameplay.Ai.TaskType.MoveCusOrdered) m.Cold.OrderQueue.Clear();
                 continue;
             }
 
             if (m.Cold.Medical is { Incapacitated: true } || SquadRegistry.IsAnimal(m.Cold)) continue;
-            if (front is { Row: Meitou.Data.Gameplay.Ai.TaskType.Bodyguard } && front.Target == whom) continue;
-            world.GiveOrder(m.Id, Meitou.Data.Gameplay.Ai.TaskType.Bodyguard, whom);
+            if (front is { Row: Meitou.Data.Gameplay.Ai.TaskType.Bodyguard } && needy.Any(n => n.Id == front.Target)) continue;
+            var at = world.Characters.Next[m.Slot].Position;
+            world.GiveOrder(m.Id, Meitou.Data.Gameplay.Ai.TaskType.Bodyguard, needy.MinBy(n => Vector3.DistanceSquared(at, world.Characters.Next[n.Slot].Position)).Id);
         }
+    }
+
+    /// <summary>Someone who fights this member stands within arm's reach of it: the engine's own test for whether a bodyguard steps in.</summary>
+    bool Attacked(int slot) => Meitou.Simulation.Bodies.CharacterFacts.UnderMeleeAttack(world, slot);
+
+    bool UnderAttack(int slot, Meitou.Simulation.CharacterCold c) => c.Medical is not { Incapacitated: true } && Attacked(slot);
+
+    /// <summary>The slots of those that the opponents of these fighters are after.</summary>
+    HashSet<int> Hunted(IEnumerable<int> fighters)
+    {
+        if (world.SystemOf<Meitou.Simulation.Combat.CombatSystem>() is not { } combat) return [];
+        var table = world.Characters;
+        var hunted = new HashSet<int>();
+        foreach (int slot in fighters)
+        {
+            var foe = combat.TargetOf(slot, table.Next[slot].Generation);
+            if (foe.Slot < 0) continue;
+            var after = combat.TargetOf(foe.Slot, foe.Generation);
+            if (after.Slot >= 0 && table.Next[after.Slot].Generation == after.Generation) hunted.Add(after.Slot);
+        }
+
+        return hunted;
     }
 
     public void StandDown(int squad)
     {
-        _defended.Remove(squad);
         foreach (var m in Members(squad))
             if (m.Cold.OrderQueue.Front?.Row is Meitou.Data.Gameplay.Ai.TaskType.MoveCusOrdered or Meitou.Data.Gameplay.Ai.TaskType.Bodyguard) m.Cold.OrderQueue.Clear();
     }
 
     /// <summary>For <c>dustlife squads</c>: each member's id, whether they fight, their order, what they do and where they are.</summary>
     public string Describe(int squad) => string.Join(" | ", Members(squad).Select(m => FormattableString.Invariant(
-        $"{m.Id.Slot}.{m.Id.Generation}{(m.Cold.InCombat ? " FIGHTS" : "")}{(m.Cold.Medical is { Incapacitated: true } ? " down" : "")} order {m.Cold.OrderQueue.Front?.Row.ToString() ?? "none"} does {m.Cold.Running?.Row.ToString() ?? "-"} at {world.Characters.Next[m.Slot].Position.X:0},{world.Characters.Next[m.Slot].Position.Z:0}")));
+        $"{m.Id.Slot}.{m.Id.Generation}{(m.Cold.InCombat ? " FIGHTS" : "")}{(Attacked(m.Slot) ? " attacked" : "")}{(m.Cold.Medical is { Incapacitated: true } ? " down" : "")} order {m.Cold.OrderQueue.Front?.Row.ToString() ?? "none"}{(m.Cold.OrderQueue.Front is { Row: Meitou.Data.Gameplay.Ai.TaskType.Bodyguard } g ? $" of {g.Target.Slot}.{g.Target.Generation}" : "")} does {m.Cold.Running?.Row.ToString() ?? "-"} at {world.Characters.Next[m.Slot].Position.X:0},{world.Characters.Next[m.Slot].Position.Z:0}")));
 
     public void SetHeld(int squad, bool held) => PopulationSystem.HoldPlatoon(world, squad, DustlifeMod.Id, held);
 
