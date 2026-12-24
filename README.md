@@ -1,7 +1,9 @@
 # Dustlife for Meitou
 
-> **Version 0.9.4** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
+> **Version 0.9.5** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
 >
+> - **0.9.5:** the whole war band joins a fight: it protects the members who are attacked or chased, not the first one who fights, and a member hit on
+>   the march counts as a fight; `dustlife squads` also shows who is attacked and whom each member protects.
 > - **0.9.4:** the end of a siege is told once, when the last besieging band leaves or is beaten, not once per band (thanks to aaallleeeccc for the report); a siege whose
 >   besiegers are killed or driven off is now told too (new event `siege_broken`).
 > - **0.9.3:** when one of a marching war band is attacked, the whole band stops and protects them, then marches on (before, the others
