@@ -8,7 +8,7 @@ namespace Dustlife.Game;
 
 /// <summary>
 /// Shows Dustlife's active sieges, conquered places, and marching warbands on the world map.
-/// Reads only the immutable <see cref="DustlifeView"/> snapshot cached per war step.
+/// Reads only the immutable <see cref="DustlifeView"/> the drawn snapshot carries, so a joined player sees the server's war.
 /// </summary>
 sealed class DustlifeMapUi(string id, DustlifeSettings settings) : IUiExtension
 {
@@ -29,7 +29,7 @@ sealed class DustlifeMapUi(string id, DustlifeSettings settings) : IUiExtension
     IEnumerable<UiMapMarker> Markers(UiMapContext map)
     {
         if (!settings.Enabled || !settings.MapMarkers) return [];
-        var view = DustlifeView.Current;
+        var view = DustlifeView.In(map.Snapshot.Extras);
         if (view is null) return [];
         if (!ReferenceEquals(view, _shown)) (_shown, _markers) = (view, Make(view));
         return _markers;

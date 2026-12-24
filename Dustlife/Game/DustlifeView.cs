@@ -49,13 +49,28 @@ public sealed record FlippedPlaceView(
 /// Built on the simulation thread after each war step and published via a volatile reference, so the host thread reads a consistent view
 /// without touching <see cref="Core.World"/> (works on Meitou 0.21.0+).
 /// </summary>
-public sealed class DustlifeView
+public sealed partial class DustlifeView
 {
     static volatile DustlifeView? s_current;
+    static volatile bool s_inSnapshots;
 
     public static DustlifeView? Current => s_current;
 
     internal static void Publish(DustlifeView? view) => s_current = view;
+
+    /// <summary>Said once by Dustlife.Net: the view now travels in the game's snapshots, in single player too, and from a server to its players.</summary>
+    public static void InSnapshots() => s_inSnapshots = true;
+
+    /// <summary>
+    /// The war to show for a snapshot with these <paramref name="extras"/>: the view it carries (a joined player's comes from the server).
+    /// This machine's own last view only where snapshots don't carry it, so a joined game never shows an earlier single-player war.
+    /// </summary>
+    public static DustlifeView? In(IReadOnlyList<object> extras)
+    {
+        for (int i = 0; i < extras.Count; i++)
+            if (extras[i] is DustlifeView view) return view;
+        return s_inSnapshots ? null : s_current;
+    }
 
     public double Hours { get; init; }
     public IReadOnlyList<SiegeView> Sieges { get; init; } = [];

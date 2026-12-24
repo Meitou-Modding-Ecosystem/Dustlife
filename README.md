@@ -1,7 +1,9 @@
 # Dustlife for Meitou
 
-> **Version 0.9.5** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
+> **Version 0.9.6** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
 >
+> - **0.9.6:** co-op: joined players see the war on their World Map (sieges, planned attacks, marching bands, captured towns), and `dustlife status` tells them
+>   what it shows; `dustlife off` clears the markers.
 > - **0.9.5:** the whole war band joins a fight: it protects the members who are attacked or chased, not the first one who fights, and a member hit on
 >   the march counts as a fight; `dustlife squads` also shows who is attacked and whom each member protects.
 > - **0.9.4:** the end of a siege is told once, when the last besieging band leaves or is beaten, not once per band (thanks to aaallleeeccc for the report); a siege whose
@@ -129,7 +131,7 @@ Type `dustlife` in the game's console (Meitou 0.25.0 or later).
 | Command | Who may run it | What it does |
 |---|---|---|
 | `dustlife help` | anyone | lists the commands |
-| `dustlife status` | anyone | version, on or off, the war in one line (a joined player: "runs on the server") |
+| `dustlife status` | anyone | version, on or off, the war in one line (a joined player: what the server sent for the World Map) |
 | `dustlife on`, `dustlife off` | admin | run or stop the war in this world, saved with the world |
 | `dustlife reset [--yes]` | admin | start a new war in this world; without `--yes` it only says what would go |
 | `dustlife reload` | admin | says there is nothing to re-read (settings are live) |
