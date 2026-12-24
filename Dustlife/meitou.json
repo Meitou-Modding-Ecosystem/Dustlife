@@ -1,6 +1,6 @@
 {
   "id": "pza.dustlife",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "gameVersion": ">=0.40.0",
   "apiVersion": 3,
   "assemblies": ["Dustlife.dll"],

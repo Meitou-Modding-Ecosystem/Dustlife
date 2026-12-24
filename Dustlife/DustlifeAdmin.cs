@@ -32,11 +32,14 @@ public sealed partial class DustlifeSystem
     static readonly WeakReference<DustlifeSystem?> LocalSystem = new(null);
     static long s_localTick = long.MinValue / 2;
 
-    /// <summary>The status line, from this machine's own world; a joined player has none.</summary>
-    public static string LocalStatus(string version, long tick) =>
+    /// <summary>The status line, from this machine's own world; a joined player's says what the server sent for the World Map.</summary>
+    public static string LocalStatus(string version, long tick, IReadOnlyList<object> extras) =>
         LocalSystem.TryGetTarget(out var system) && system != null && Math.Abs(tick - s_localTick) < 600
             ? $"Dustlife {version}: {system.Status()}"
-            : $"Dustlife {version}: runs on the server (the war is not sent to players; admins can ask with `dustlife war`)";
+            : DustlifeView.In(extras) is { } v
+                ? $"Dustlife {version}: runs on the server; your World Map shows day {(int)(v.Hours / 24)}: {v.Sieges.Count} towns besieged, "
+                  + $"{v.Marching.Count} bands marching, {v.Flipped.Count} places taken, {v.Plans.Count} planned attacks known"
+                : $"Dustlife {version}: runs on the server; no war on your World Map yet";
 
     public void Inputs(Meitou.Simulation.World world, IReadOnlyList<SimCommand> commands)
     {
@@ -64,6 +67,7 @@ public sealed partial class DustlifeSystem
             case "off":
                 if (admin == null) return "no switch in this world";
                 admin.Off = sub == "off";
+                if (admin.Off) DustlifeView.Publish(null);   // the map must not show a war that stands still
                 return admin.Off ? "the war stops in this world (saved with the world)" : "the war runs again";
             case "reload":
                 return "nothing to re-read: the settings are live and Dustlife reads no data files of its own";

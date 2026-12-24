@@ -73,7 +73,7 @@ public sealed class DustlifeMod : IMod, IModDataPhase
         context.AddUi(new DustlifeMapUi($"{context.Id}.map", settings));
 
         if (!PzaAdmin.AddConsole(context, DustlifeSystem.AdminUsage, "Dustlife's war: status and admin commands",
-                call => PzaAdmin.Console(call, DustlifeSystem.AdminSubcommands, DustlifeSystem.AdminHelp, () => DustlifeSystem.LocalStatus(version, call.Tick))))
+                call => PzaAdmin.Console(call, DustlifeSystem.AdminSubcommands, DustlifeSystem.AdminHelp, () => DustlifeSystem.LocalStatus(version, call.Tick, call.Extras))))
             context.Log("console: this Meitou has no mod console commands (0.25.0 adds them)");
         if (context.GetType().GetMethod("RegisterCommand") is not null)
         {
