@@ -105,6 +105,68 @@ public sealed class Squads(SquadConfig cfg)
     /// <summary>The shared limits a hand-over asks first (Rivalry Core's, <see cref="RivalryLink"/>); null: Dustlife's own cap only.</summary>
     public IHandOverGate? Gate { get; set; }
 
+    /// <summary>
+    /// The real squads all mods share near the player (War Orchestration's, <see cref="WarOrchestrationLink"/>), on top of
+    /// <see cref="SquadConfig.MaxSquads"/>; null: Dustlife's own cap only. A band holds one from its hand-over until its squad leaves the world.
+    /// </summary>
+    public ISharedSquads? Shared { get; set; }
+
+    /// <summary>Hand-overs that waited for one of the shared squads, and squads found after a load that none was free for (they stay).</summary>
+    public long HeldByShared, OverShared;
+
+    /// <summary>Squads let go in view (<see cref="Dismiss"/>) that still hold a shared one: until they are gone or out of sight.</summary>
+    readonly Dictionary<int, int> _leaving = [];
+
+    /// <summary>
+    /// The world's squads from before this start or load take their shared ones first, before any mod fields a new squad. One that finds none
+    /// free stays in the world all the same (it may be in front of the player); it asks again at each sync, and until every one of them holds
+    /// one, no new band is handed over: the claim of a new band is refused for the same reason.
+    /// </summary>
+    public void ClaimFound(World w, ISquadHost host)
+    {
+        if (Shared is not { } shared) return;
+
+        foreach (var (_, tag) in host.Tagged())
+            if (w.FindBand(BandOf(tag)) is { Alive: true, External: true } b && !shared.Claim(b.Id)) OverShared++;
+    }
+
+    /// <summary>Squads in the game that hold none of the shared ones (more were in the save than are free).</summary>
+    public int WithoutShared => Shared is { } shared ? _squadOf.Keys.Count(b => !shared.Holds(b)) : 0;
+
+    void KeepShared(ISquadHost host)
+    {
+        if (Shared is not { } shared) return;
+
+        ReleaseLeft(host);
+        foreach (int band in _squadOf.Keys.Order().ToList())
+            if (!shared.Claim(band)) return;
+    }
+
+    /// <summary>Gives back the shared squads of squads let go that are gone or out of sight.</summary>
+    void ReleaseLeft(ISquadHost host)
+    {
+        foreach (var (band, squad) in _leaving.ToList())
+        {
+            if (host.Look(squad) is { Dead: false } && host.Loaded(squad)) continue;
+
+            _leaving.Remove(band);
+            Shared?.Release(band);
+        }
+    }
+
+    /// <summary>
+    /// With the war switched off no sync runs and nobody follows the squads: each holds its shared one only while it is in sight. Switched on
+    /// again, the next sync claims for those still there.
+    /// </summary>
+    public void Idle(ISquadHost host)
+    {
+        if (Shared is not { } shared) return;
+
+        ReleaseLeft(host);
+        foreach (var (band, squad) in _squadOf)
+            if (host.Look(squad) is not { Dead: false } || !host.Loaded(squad)) shared.Release(band);
+    }
+
     /// <summary>Bands in the ring the gate held back (each waits its turn while a farther one may go).</summary>
     public long HeldByGate;
 
@@ -194,6 +256,7 @@ public sealed class Squads(SquadConfig cfg)
         CanGiveBack = host.CanGiveBack;
         if (!_relinked) Relink(w, host);
         Follow(w, host);
+        KeepShared(host);
         HandOver(w, host, players);
         Gate?.EndSync(w);
     }
@@ -296,6 +359,7 @@ public sealed class Squads(SquadConfig cfg)
         _walked.Remove(b.Id);
         _arrived.Remove(b.Id);
         _cooldownUntil[b.Id] = Syncs + Cfg.CooldownSyncs;
+        Shared?.Release(b.Id);
         b.External = false;                                    // the band walks on in the simulation from where its squad was
         Gate?.Gone(b);
         return true;
@@ -320,7 +384,7 @@ public sealed class Squads(SquadConfig cfg)
         {
             RemovedNotices++;
             if (w.FindBand(bandId) is { Alive: true } b) Lose(w, b);
-            else { _squadOf.Remove(bandId); _arrived.Remove(bandId); }
+            else { _squadOf.Remove(bandId); _arrived.Remove(bandId); Shared?.Release(bandId); }
         }
     }
 
@@ -338,7 +402,10 @@ public sealed class Squads(SquadConfig cfg)
         _arrived.Remove(bandId);
         Dismissed++;
         if (_bands.Remove(bandId, out var band)) Gate?.Gone(band);
-        if (host.Look(squad) is not { Dead: false }) return;
+        bool stands = host.Look(squad) is { Dead: false };
+        if (stands && host.Loaded(squad) && Shared?.Holds(bandId) == true) _leaving[bandId] = squad;
+        else Shared?.Release(bandId);
+        if (!stands) return;
         if (!host.Loaded(squad) && host.CanGiveBack && host.GiveBack(squad)) return;
         host.SetHeld(squad, false);
     }
@@ -350,6 +417,7 @@ public sealed class Squads(SquadConfig cfg)
         _walked.Remove(b.Id);
         _arrived.Remove(b.Id);
         LostWithSquad++;
+        Shared?.Release(b.Id);
         Gate?.Gone(b);
         w.Kill(b);
     }
@@ -401,6 +469,7 @@ public sealed class Squads(SquadConfig cfg)
         if (squad < 0)
         {
             SpawnRefused++;
+            Shared?.Release(pick.Id);
             Gate?.Gone(pick);                                  // a win the gate gave for a squad that never came: give it back now
             return;
         }
@@ -414,14 +483,22 @@ public sealed class Squads(SquadConfig cfg)
 
     /// <summary>
     /// The nearest band in the ring that the gate lets go; a band it holds back waits its turn and the next one is asked, so a hostile band
-    /// waiting for Rivalry Core doesn't keep a band that needs nothing from coming. Null when the gate held them all.
+    /// waiting for Rivalry Core doesn't keep a band that needs nothing from coming. Null when the gate held them all, or none of the squads all
+    /// mods share is free: that is asked first, so a band that can't come anyway takes no turn at the gate.
     /// </summary>
     Band? Pick(World w, List<(float D, Band B)> ring)
     {
         foreach (var (_, b) in ring.OrderBy(r => r.D).ThenBy(r => r.B.Id))
         {
+            if (Shared?.Claim(b.Id) == false)
+            {
+                HeldByShared++;
+                return null;
+            }
+
             if (Gate == null || Gate.MayHandOver(w, b)) return b;
 
+            Shared?.Release(b.Id);
             HeldByGate++;
         }
 
@@ -434,12 +511,17 @@ public sealed class Squads(SquadConfig cfg)
 
     string LoadedText() => FormattableString.Invariant($"{ReleasedLoaded} let loose while loaded, {HeldAgain} held again");
 
+    /// <summary>The shared squads for the log and the console; "" without them.</summary>
+    public string SharedText() => Shared is not { } shared ? "" : FormattableString.Invariant(
+        $"{_squadOf.Keys.Count(shared.Holds) + _leaving.Count} of the {(shared.Cap < 0 ? "?" : shared.Cap)} squads all mods share, {WithoutShared} over it, {HeldByShared} hand-overs waited for one");
+
     /// <summary>One line for the log: what the hand-over did and why it didn't.</summary>
     public string Summary(string? refusal)
     {
         string near = float.IsNaN(Nearest) ? "none" : Nearest.ToString("0", CultureInfo.InvariantCulture);
         string last = string.IsNullOrEmpty(refusal) ? "" : " (last: " + refusal + ")";
         return FormattableString.Invariant(
-            $"real squads: {HandedOver} handed over, {_squadOf.Count} in the game now, {LostWithSquad} lost with their squad, {Dismissed} done, {Marched} legs walked in view, {StoodDown} fights joined, {Relinked} found again, {GiveBackText()}, {LoadedText()}; of {Syncs} syncs: {NoPlayers} with none of the player's people, {AtCap} at the cap of {Cfg.MaxSquads}, {NoMarching} with no band marching, {NoTemplate} with no squad template, {OutOfRing} with none {Cfg.MinRadius:0} to {Cfg.HandOverRadius:0} away (nearest {near}), {SpawnRefused} spawns refused{last}, {HeldByGate} held back by the shared limits");
+            $"real squads: {HandedOver} handed over, {_squadOf.Count} in the game now, {LostWithSquad} lost with their squad, {Dismissed} done, {Marched} legs walked in view, {StoodDown} fights joined, {Relinked} found again, {GiveBackText()}, {LoadedText()}; of {Syncs} syncs: {NoPlayers} with none of the player's people, {AtCap} at the cap of {Cfg.MaxSquads}, {NoMarching} with no band marching, {NoTemplate} with no squad template, {OutOfRing} with none {Cfg.MinRadius:0} to {Cfg.HandOverRadius:0} away (nearest {near}), {SpawnRefused} spawns refused{last}, {HeldByGate} held back by the shared limits")
+            + (Shared == null ? "" : "; War Orchestration: " + SharedText());
     }
 }
