@@ -1,7 +1,10 @@
 # Dustlife for Meitou
 
-> **Version 0.9.6** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
+> **Version 0.9.7** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
 >
+> - **0.9.7:** co-op: each clan hears its own news (the stolen orders it reads, the food it trades in a besieged town, a supply column lost near
+>   it), and how a known attack ended reaches every clan; a faction at war with a joined clan, not only the host's, no longer appears out of thin air in
+>   front of it and joins Rivalry Core's hostile limit.
 > - **0.9.6:** co-op: joined players see the war on their World Map (sieges, planned attacks, marching bands, captured towns), and `dustlife status` tells them
 >   what it shows; `dustlife off` clears the markers.
 > - **0.9.5:** the whole war band joins a fight: it protects the members who are attacked or chased, not the first one who fights, and a member hit on

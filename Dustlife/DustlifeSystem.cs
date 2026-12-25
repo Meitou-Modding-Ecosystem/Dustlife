@@ -97,6 +97,7 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
         _war.PlayerPos.Clear();
         var clans = GameSource.PlayerFactions(world, data.Relations.PlayerFaction);
         _clanSet = clans;
+        _rel.Clans = clans;
         if (clans.Count != _clans)
         {
             if (clans.Count > 1 || _clans > 1) log($"multiplayer: war bands now come near {clans.Count} player clans");

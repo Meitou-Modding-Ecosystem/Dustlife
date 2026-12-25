@@ -82,20 +82,24 @@ public sealed class EngineOrders(Meitou.Simulation.World world, PopulationData d
         return true;
     }
 
-    /// <summary>Uses up every copy the player clans' people carry, bags included, bought or stolen; true when there was one.</summary>
-    public bool TakeCarried(IReadOnlySet<int> clans)
+    /// <summary>
+    /// Uses up every copy the player clans' people carry, bags included, bought or stolen; the clans (game factions) whose people had one, in
+    /// faction order, so each is told what its own copy said.
+    /// </summary>
+    public IReadOnlyList<int> TakeCarried(IReadOnlySet<int> clans)
     {
-        if (!HasItem) return false;
-        bool any = false;
+        if (!HasItem) return [];
+        var readers = new SortedSet<int>();
         var table = world.Characters;
         for (int s = 0; s < table.HighWater; s++)
         {
             if (!table.Next[s].Alive || table.Cold(s) is not { Inventory: { } inv } c || !clans.Contains(c.Faction)) continue;
-            any |= TakeFrom(inv);
+            bool any = TakeFrom(inv);
             foreach (var bag in inv.CarriedBags()) any |= TakeFrom(bag);
+            if (any) readers.Add(c.Faction);
         }
 
-        return any;
+        return [.. readers];
     }
 
     static bool TakeFrom(Inventory inv)
