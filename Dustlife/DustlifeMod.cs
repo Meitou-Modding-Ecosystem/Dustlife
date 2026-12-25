@@ -55,12 +55,6 @@ public sealed class DustlifeMod : IMod, IModDataPhase
     /// <summary>Rivalry Core's id, an optional dependency.</summary>
     public const string RivalryId = "rivalry.core";
 
-    /// <summary>
-    /// War Orchestration's id, an optional dependency. No version range in meitou.json on purpose: a loaded mod outside a range gets Dustlife
-    /// refused, and one without the shared limit must leave Dustlife as it is.
-    /// </summary>
-    public const string OrchestrationId = WarOrchestrationLink.ModId;
-
     public void Initialize(ModContext context)
     {
         string version = typeof(DustlifeMod).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "?";
@@ -73,10 +67,7 @@ public sealed class DustlifeMod : IMod, IModDataPhase
         // Rivalry Core is optional and read by reflection (RivalryLink): its entry as a plain object, no Rivalry types named here
         object? rivalry = context.HasDependency(RivalryId) ? context.Dependency<object>(RivalryId) : null;
         context.Log(rivalry == null ? "Rivalry Core not loaded: Dustlife's own squad cap only" : "Rivalry Core found: war bands hostile to the player join its limits");
-        object? orchestration = context.HasDependency(OrchestrationId) ? context.Dependency<object>(OrchestrationId) : null;
-        var shared = new WarOrchestrationLink(orchestration, context.Log);
-        if (shared.Linked) context.Log($"War Orchestration found: war bands near you count toward its {shared.Cap} real squads shared by all mods");
-        else if (orchestration != null) context.Log("War Orchestration found, but without a shared squad limit (0.6.0 adds it): Dustlife's own squad cap only");
+        var shared = new WarOrchestrationLink(context.Log);                 // looked for in each world: DustlifeSystem.Start
         var admin = new PzaSwitch();
         context.AddSystem("admin", _ => { admin.Off = false; return admin; }, SystemAnchor.End);
         context.AddSystem(SystemName, b => new DustlifeSystem(b.Data, b.Find<PopulationSystem>(), settings, context.Log, rivalry, admin, shared), SystemAnchor.End);

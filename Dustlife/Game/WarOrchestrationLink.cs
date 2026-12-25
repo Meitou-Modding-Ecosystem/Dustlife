@@ -1,5 +1,6 @@
 // Dustlife (A-Life for Kenshi) for Meitou. Author: PZA. Licence: GPLv3 or later.
 using System.Globalization;
+using System.Reflection;
 
 namespace Dustlife.Game;
 
@@ -21,48 +22,69 @@ public interface ISharedSquads
 
 /// <summary>
 /// War Orchestration's shared limit of real squads near the player (docs/interop.md "Dustlife and War Orchestration";
-/// <c>IWarOrchestrationApi.ClaimRealSquad</c> / <c>ReleaseRealSquad</c>, war.orchestration 0.6.0+), with the key <c>pza.dustlife:&lt;band&gt;</c>.
-/// An optional dependency read by reflection like <see cref="RivalryLink"/>, so Dustlife builds and runs without it. War Orchestration keeps the
-/// claims in memory for as long as the game runs, across worlds, so Dustlife gives all of its own back when a new world starts
-/// (<see cref="ReleaseAll"/>). A call that throws ends the link: Dustlife's own cap only, as without War Orchestration.
+/// <c>War.Orchestration.RealSquadBudget</c>, war.orchestration 0.6.0+), with the key <c>pza.dustlife:&lt;band&gt;</c>. It is found by shape on
+/// the running world's systems (<see cref="Find"/>), so Dustlife builds and runs without it. It is not declared in meitou.json on purpose: the
+/// game refuses a mod whose optional dependency is lower in the mod list, and a refused Dustlife is far worse than a missing limit. War
+/// Orchestration keeps the claims in memory for as long as the game runs, across worlds, so Dustlife gives all of its own back when a new world
+/// starts (<see cref="ReleaseAll"/>). A call that throws ends the link: Dustlife's own cap only, as without War Orchestration.
 /// </summary>
 public sealed class WarOrchestrationLink : ISharedSquads
 {
-    public const string ModId = "war.orchestration", Interface = "War.Orchestration.IWarOrchestrationApi", KeyPrefix = "pza.dustlife:";
+    public const string LimitType = "War.Orchestration.RealSquadBudget", KeyPrefix = "pza.dustlife:";
 
     readonly HashSet<int> _held = [];
     readonly Action<string> _log;
     Func<string, bool>? _claim;
     Action<string>? _release;
 
-    /// <param name="api">War Orchestration's entry, or null when it isn't loaded.</param>
     /// <param name="log">Told once when a call fails.</param>
-    public WarOrchestrationLink(object? api, Action<string>? log = null)
+    public WarOrchestrationLink(Action<string>? log = null) => _log = log ?? (_ => { });
+
+    /// <summary>
+    /// Links to the limit one of <paramref name="systems"/> (a world's) holds; false, and no link, when none does. What Dustlife held in the
+    /// last world goes back first.
+    /// </summary>
+    public bool Find(IEnumerable<object> systems)
     {
-        _log = log ?? (_ => { });
-        var face = api?.GetType().GetInterfaces().FirstOrDefault(i => i.FullName == Interface);
-        if (face == null) return;
+        ReleaseAll();
+        _claim = null;
+        _release = null;
+        Cap = -1;
+        foreach (object system in systems)
+            foreach (var field in system.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            {
+                if (field.FieldType.FullName != LimitType) continue;
 
-        try
-        {
-            var claim = face.GetMethod("ClaimRealSquad", [typeof(string)]);
-            var release = face.GetMethod("ReleaseRealSquad", [typeof(string)]);
-            if (claim?.ReturnType != typeof(bool) || release?.ReturnType != typeof(void)) return;       // older than 0.6.0, or changed
+                try
+                {
+                    if (field.GetValue(system) is { } limit && Bind(limit)) return true;
+                }
+                catch (Exception e) when (e is not OutOfMemoryException)
+                {
+                    Unlink(e);
+                    return false;
+                }
+            }
 
-            Cap = face.GetProperty("RealSquadCap")?.GetValue(api) is int cap ? cap : -1;
-            _claim = claim.CreateDelegate<Func<string, bool>>(api);
-            _release = release.CreateDelegate<Action<string>>(api);
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            Unlink(e);
-        }
+        return false;
+    }
+
+    bool Bind(object limit)
+    {
+        var claim = limit.GetType().GetMethod("Claim", [typeof(string)]);
+        var release = limit.GetType().GetMethod("Release", [typeof(string)]);
+        if (claim?.ReturnType != typeof(bool) || release?.ReturnType != typeof(void)) return false;        // changed
+
+        Cap = limit.GetType().GetProperty("Cap")?.GetValue(limit) is int cap ? cap : -1;
+        _claim = claim.CreateDelegate<Func<string, bool>>(limit);
+        _release = release.CreateDelegate<Action<string>>(limit);
+        return true;
     }
 
     /// <summary>Whether War Orchestration is loaded and shares its limit.</summary>
     public bool Linked => _claim != null && _release != null;
 
-    public int Cap { get; } = -1;
+    public int Cap { get; private set; } = -1;
 
     /// <summary>How many of the shared squads are Dustlife's now.</summary>
     public int Holding => _held.Count;

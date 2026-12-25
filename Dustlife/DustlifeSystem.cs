@@ -232,7 +232,9 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
             if (population != null) _overrideHost = new EngineTownOverrides(world, data, population);
             if (settings.RealSquads && population != null)
             {
-                _squads = new Squads(Lore.Squads()) { Shared = shared is { Linked: true } ? shared : null };
+                bool limited = shared?.Find(world.SystemsOf<object>()) == true;
+                if (limited) log($"War Orchestration found: war bands near you count toward its {shared!.Cap} real squads shared by all mods");
+                _squads = new Squads(Lore.Squads()) { Shared = limited ? shared : null };
                 _host = new EngineSquads(world, population, _rel.GameIndex, _siteOfPlace);
                 _squads.ClaimFound(_war, _host);
                 if (_squads.OverShared > 0)

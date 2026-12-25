@@ -7,21 +7,20 @@ using Meitou.Simulation.Factions;
 
 namespace War.Orchestration
 {
-    /// <summary>A stand-in with the name and members <see cref="WarOrchestrationLink"/> looks up (war.orchestration 0.6.0+).</summary>
-    public interface IWarOrchestrationApi
+    /// <summary>A stand-in with the name and members <see cref="WarOrchestrationLink"/> looks for (war.orchestration 0.6.0+).</summary>
+    public sealed class RealSquadBudget(int cap = 4)
     {
-        int RealSquadCap { get; }
-        bool ClaimRealSquad(string key);
-        void ReleaseRealSquad(string key);
-    }
-}
+        public readonly HashSet<string> Keys = [];
+        public bool Broken;
+        public int Cap => cap;
 
-namespace War.Orchestration.Old
-{
-    /// <summary>War Orchestration before 0.6.0: the interface without the shared limit (the name is matched in full, so nested here).</summary>
-    public interface IWarOrchestrationApi
-    {
-        void KeepResidents(string templateId);
+        public bool Claim(string key)
+        {
+            if (Broken) throw new InvalidOperationException("broken");
+            return Keys.Contains(key) || (Keys.Count < cap && Keys.Add(key));
+        }
+
+        public void Release(string key) => Keys.Remove(key);
     }
 }
 
@@ -33,24 +32,17 @@ namespace Dustlife.Tests
     /// </summary>
     public sealed class SharedSquadsTests
     {
-        sealed class Budget(int cap = 4) : War.Orchestration.IWarOrchestrationApi
+        /// <summary>A world's system that holds the limit in a private field, as War Orchestration's road squads do.</summary>
+        sealed class Roads(War.Orchestration.RealSquadBudget? budget)
         {
-            public readonly HashSet<string> Keys = [];
-            public bool Broken;
-            public int RealSquadCap => cap;
-
-            public bool ClaimRealSquad(string key)
-            {
-                if (Broken) throw new InvalidOperationException("broken");
-                return Keys.Contains(key) || (Keys.Count < cap && Keys.Add(key));
-            }
-
-            public void ReleaseRealSquad(string key) => Keys.Remove(key);
+            public bool Any => budget != null;
         }
 
-        sealed class Old : War.Orchestration.Old.IWarOrchestrationApi
+        static WarOrchestrationLink Link(War.Orchestration.RealSquadBudget budget, Action<string>? log = null)
         {
-            public void KeepResidents(string templateId) { }
+            var link = new WarOrchestrationLink(log);
+            Assert.True(link.Find([new object(), new Roads(budget)]));
+            return link;
         }
 
         sealed class Host : ISquadHost
@@ -124,8 +116,8 @@ namespace Dustlife.Tests
         [Fact]
         public void Without_it_or_with_an_older_one_only_Dustlifes_own_cap_holds()
         {
-            Assert.False(new WarOrchestrationLink(null).Linked);
-            Assert.False(new WarOrchestrationLink(new Old()).Linked);
+            Assert.False(new WarOrchestrationLink().Linked);
+            Assert.False(new WarOrchestrationLink().Find([new object(), "a system without a limit", new Roads(null)]));
             var (w, _) = Marching(6);
             var squads = With(null);
             var host = new Host();
@@ -137,10 +129,10 @@ namespace Dustlife.Tests
         [Fact]
         public void A_band_waits_while_other_mods_hold_the_limit_and_comes_once_one_is_free()
         {
-            var budget = new Budget();
+            var budget = new War.Orchestration.RealSquadBudget();
             budget.Keys.UnionWith(["war.orchestration:caravan:1", "war.orchestration:caravan:2", "war.orchestration:party:3"]);
             var (w, _) = Marching(3);
-            var squads = With(new WarOrchestrationLink(budget));
+            var squads = With(Link(budget));
             var host = new Host();
 
             Sync(squads, w, host, 5);
@@ -157,9 +149,9 @@ namespace Dustlife.Tests
         [Fact]
         public void Dustlifes_own_cap_still_holds_under_a_larger_shared_one()
         {
-            var budget = new Budget(10);
+            var budget = new War.Orchestration.RealSquadBudget(10);
             var (w, _) = Marching(8);
-            var squads = With(new WarOrchestrationLink(budget));
+            var squads = With(Link(budget));
             Sync(squads, w, new Host(), 10);
             Assert.Equal(squads.Cfg.MaxSquads, squads.SquadOf.Count);
             Assert.Equal(squads.Cfg.MaxSquads, budget.Keys.Count);
@@ -168,9 +160,9 @@ namespace Dustlife.Tests
         [Fact]
         public void A_refused_spawn_and_a_closed_gate_keep_nothing()
         {
-            var budget = new Budget();
+            var budget = new War.Orchestration.RealSquadBudget();
             var (w, _) = Marching(2);
-            var squads = With(new WarOrchestrationLink(budget));
+            var squads = With(Link(budget));
             Sync(squads, w, new Host { Refuse = true }, 2);
             Assert.Equal(2, squads.SpawnRefused);
             Assert.Empty(budget.Keys);
@@ -185,10 +177,10 @@ namespace Dustlife.Tests
         [Fact]
         public void The_gate_is_not_asked_while_none_is_free()
         {
-            var budget = new Budget(0);
+            var budget = new War.Orchestration.RealSquadBudget(0);
             var (w, _) = Marching(2);
             var gate = new Closed();
-            var squads = With(new WarOrchestrationLink(budget));
+            var squads = With(Link(budget));
             squads.Gate = gate;
             Sync(squads, w, new Host(), 3);
             Assert.Equal(0, gate.Asked);
@@ -197,9 +189,9 @@ namespace Dustlife.Tests
         [Fact]
         public void It_is_given_back_when_the_squad_is_beaten_removed_or_taken_back()
         {
-            var budget = new Budget();
+            var budget = new War.Orchestration.RealSquadBudget();
             var (w, _) = Marching(3);
-            var squads = With(new WarOrchestrationLink(budget));
+            var squads = With(Link(budget));
             var host = new Host();
             Sync(squads, w, host, 3);
             Assert.Equal(3, budget.Keys.Count);
@@ -222,9 +214,9 @@ namespace Dustlife.Tests
         [Fact]
         public void A_squad_let_go_in_view_holds_it_until_it_is_out_of_sight()
         {
-            var budget = new Budget();
+            var budget = new War.Orchestration.RealSquadBudget();
             var (w, bands) = Marching(1);
-            var squads = With(new WarOrchestrationLink(budget));
+            var squads = With(Link(budget));
             var host = new Host();
             Sync(squads, w, host, 1);
             int squad = squads.SquadOf[bands[0].Id];
@@ -249,9 +241,9 @@ namespace Dustlife.Tests
             Sync(before, w, host, 6);
             Assert.Equal(4, before.SquadOf.Count);
 
-            var budget = new Budget(3);
+            var budget = new War.Orchestration.RealSquadBudget(3);
             budget.Keys.Add("war.orchestration:caravan:1");
-            var after = With(new WarOrchestrationLink(budget));
+            var after = With(Link(budget));
             after.ClaimFound(w, host);
             Assert.Equal(2, after.OverShared);
             Assert.Equal(3, budget.Keys.Count);
@@ -277,9 +269,9 @@ namespace Dustlife.Tests
         [Fact]
         public void A_new_world_gives_back_the_last_ones_and_nothing_of_other_mods()
         {
-            var budget = new Budget();
+            var budget = new War.Orchestration.RealSquadBudget();
             budget.Keys.Add("war.orchestration:caravan:1");
-            var link = new WarOrchestrationLink(budget);
+            var link = Link(budget);
             var (w, _) = Marching(3);
             Sync(With(link), w, new Host(), 3);
             Assert.Equal(4, budget.Keys.Count);
@@ -291,9 +283,9 @@ namespace Dustlife.Tests
         [Fact]
         public void With_the_war_off_only_squads_in_sight_hold_one()
         {
-            var budget = new Budget();
+            var budget = new War.Orchestration.RealSquadBudget();
             var (w, _) = Marching(3);
-            var squads = With(new WarOrchestrationLink(budget));
+            var squads = With(Link(budget));
             var host = new Host();
             Sync(squads, w, host, 3);
             host.LoadedNow.Add(squads.SquadOf.Values.First());
@@ -307,8 +299,8 @@ namespace Dustlife.Tests
         public void A_call_that_throws_ends_the_link_and_says_so_once()
         {
             var said = new List<string>();
-            var budget = new Budget();
-            var link = new WarOrchestrationLink(budget, said.Add);
+            var budget = new War.Orchestration.RealSquadBudget();
+            var link = Link(budget, said.Add);
             var (w, _) = Marching(3);
             var squads = With(link);
             var host = new Host();
@@ -318,6 +310,29 @@ namespace Dustlife.Tests
             Assert.False(link.Linked);
             Assert.Equal(3, squads.SquadOf.Count);
             Assert.Single(said);
+        }
+
+        /// <summary>The next world without War Orchestration: no link left over, and the last world's squad given back.</summary>
+        [Fact]
+        public void A_World_Without_The_Limit_Ends_The_Link()
+        {
+            var budget = new War.Orchestration.RealSquadBudget();
+            var link = Link(budget);
+            Assert.True(link.Claim(7));
+            Assert.False(link.Find([new object()]));
+            Assert.False(link.Linked);
+            Assert.Empty(budget.Keys);
+            Assert.Equal(-1, link.Cap);
+        }
+
+        /// <summary>The game refuses a mod whose optional dependency is lower in the mod list, so War Orchestration must stay undeclared.</summary>
+        [Fact]
+        public void War_Orchestration_Is_Not_Declared()
+        {
+            using var reader = new StreamReader(typeof(SharedSquadsTests).Assembly.GetManifestResourceStream("meitou.json")!);
+            string manifest = reader.ReadToEnd();
+            Assert.Contains("pza.dustlife", manifest);
+            Assert.DoesNotContain("war.orchestration", manifest);
         }
     }
 }
