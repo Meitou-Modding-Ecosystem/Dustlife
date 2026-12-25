@@ -67,9 +67,10 @@ public sealed class DustlifeMod : IMod, IModDataPhase
         // Rivalry Core is optional and read by reflection (RivalryLink): its entry as a plain object, no Rivalry types named here
         object? rivalry = context.HasDependency(RivalryId) ? context.Dependency<object>(RivalryId) : null;
         context.Log(rivalry == null ? "Rivalry Core not loaded: Dustlife's own squad cap only" : "Rivalry Core found: war bands hostile to the player join its limits");
+        var shared = new WarOrchestrationLink(context.Log);                 // looked for in each world: DustlifeSystem.Start
         var admin = new PzaSwitch();
         context.AddSystem("admin", _ => { admin.Off = false; return admin; }, SystemAnchor.End);
-        context.AddSystem(SystemName, b => new DustlifeSystem(b.Data, b.Find<PopulationSystem>(), settings, context.Log, rivalry, admin), SystemAnchor.End);
+        context.AddSystem(SystemName, b => new DustlifeSystem(b.Data, b.Find<PopulationSystem>(), settings, context.Log, rivalry, admin, shared), SystemAnchor.End);
         context.AddUi(new DustlifeMapUi($"{context.Id}.map", settings));
 
         if (!PzaAdmin.AddConsole(context, DustlifeSystem.AdminUsage, "Dustlife's war: status and admin commands",

@@ -89,10 +89,14 @@ public sealed partial class DustlifeSystem
 
     string SquadsInGame()
     {
-        if (_squads is not { SquadOf.Count: > 0 } live || _host is not Game.EngineSquads host || _war is not { } w) return "no war bands are real squads now";
+        if (_squads is not { SquadOf.Count: > 0 } live || _host is not Game.EngineSquads host || _war is not { } w)
+            return "no war bands are real squads now" + Shared("; ");
         return string.Join("\n", live.SquadOf.Select(s => $"band {s.Key} ({Named(w, w.FindBand(s.Key)?.Faction ?? -1)}, " +
-            $"{w.FindBand(s.Key)?.State.ToString().ToLowerInvariant() ?? "gone"}): {(host.Loaded(s.Value) ? host.Describe(s.Value) : "out of sight")}"));
+            $"{w.FindBand(s.Key)?.State.ToString().ToLowerInvariant() ?? "gone"}): {(host.Loaded(s.Value) ? host.Describe(s.Value) : "out of sight")}")) + Shared("\n");
     }
+
+    /// <summary>Dustlife's part of War Orchestration's shared limit, after <paramref name="before"/>; "" without it.</summary>
+    string Shared(string before) => _squads is { Shared: not null } s ? before + "War Orchestration: " + s.SharedText() : "";
 
     string Reset(bool yes)
     {
@@ -104,7 +108,7 @@ public sealed partial class DustlifeSystem
         if (_squads != null && _host != null)
             foreach (int squad in _squads.SquadOf.Values.ToList())
                 if (_host.GiveBack(squad)) back++;
-        DustlifeApi.NewWorld();
+        NewWorld(shared);
         _war = null;
         _rel = null;
         _squads = null;

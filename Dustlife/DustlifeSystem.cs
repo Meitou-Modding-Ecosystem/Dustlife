@@ -16,7 +16,8 @@ namespace Dustlife;
 /// damages/ruins and restores town buildings through Meitou 0.40.0's <c>FixtureRegistry</c>, rehomes defeated garrisons, keeps everything
 /// in the save and state hash, and hands marching bands near the player to the game as real squads.
 /// </summary>
-public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem? population, DustlifeSettings settings, Action<string> log, object? rivalry = null, PzaSwitch? admin = null)
+public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem? population, DustlifeSettings settings, Action<string> log, object? rivalry = null, PzaSwitch? admin = null,
+    WarOrchestrationLink? shared = null)
     : ITickSystem, IWorldReady, IModSaveData, IStateHashed, ITownLifecycleObserver, ITownBuildingObserver, ITownSwitchObserver, IPlatoonObserver, Meitou.Simulation.Trading.ITradeObserver
 {
     Squads? _squads;
@@ -27,7 +28,15 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
     Dictionary<int, int>? _placeOfSite;
     Core.World? _war;
     /// <summary>A new world clears the API at once, Dustlife on or off (a disabled world must not show the last world's war).</summary>
-    readonly long _generation = DustlifeApi.NewWorld();
+    readonly long _generation = NewWorld(shared);
+
+    /// <summary>War Orchestration keeps claims for as long as the game runs: the last world's go back here, before this one's squads claim.</summary>
+    static long NewWorld(WarOrchestrationLink? shared)
+    {
+        shared?.ReleaseAll();
+        return DustlifeApi.NewWorld();
+    }
+
     GameRelations? _rel;
     readonly TownWatch _watch = new();
     TownImpact _impact = new();
@@ -88,6 +97,12 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
 
     public void SlowWorld(Meitou.Simulation.World world)
     {
+        if (admin?.Off == true && _squads != null && _host != null && world.Tick - _lastSteer is >= SteerTicks or < 0)
+        {
+            _lastSteer = world.Tick;
+            _squads.Idle(_host);
+        }
+
         if (!settings.Enabled || admin?.Off == true || _failed) return;
         if (_war == null) Start(world);
         if (_war == null || _rel == null) return;
@@ -107,6 +122,7 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
         if (steps > 0 && _squads != null && _host != null)
         {
             if (_rivalry != null) _squads.Gate = _rivalry.Bind(world) ? _rivalry : null;
+            if (shared is { Linked: false }) _squads.Shared = null;       // never there, or a call failed (said in the log)
             _squads.Sync(_war, _host, _war.PlayerPos);
         }
 
@@ -216,8 +232,13 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
             if (population != null) _overrideHost = new EngineTownOverrides(world, data, population);
             if (settings.RealSquads && population != null)
             {
-                _squads = new Squads(Lore.Squads());
+                bool limited = shared?.Find(world.SystemsOf<object>()) == true;
+                if (limited) log($"War Orchestration found: war bands near you count toward its {shared!.Cap} real squads shared by all mods");
+                _squads = new Squads(Lore.Squads()) { Shared = limited ? shared : null };
                 _host = new EngineSquads(world, population, _rel.GameIndex, _siteOfPlace);
+                _squads.ClaimFound(_war, _host);
+                if (_squads.OverShared > 0)
+                    log($"War Orchestration: {_squads.OverShared} war bands from the save are over the squads all mods share: they stay, and no new one comes near you before there is room");
                 var rel = _rel;
                 if (settings.RivalryLimits && rivalry != null)
                     _rivalry = new RivalryLink(rivalry, f => f >= 0 && f < rel.GameIndex.Length ? rel.GameIndex[f] : -1, rel.HostileToPlayer);

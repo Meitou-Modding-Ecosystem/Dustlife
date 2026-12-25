@@ -1,7 +1,11 @@
 # Dustlife for Meitou
 
-> **Version 0.9.6** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
+> **Version 0.9.8** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
 >
+> - **0.9.8:** Dustlife and War Orchestration can be in any order in the mod list. With 0.9.7 the game refused Dustlife when War Orchestration was
+>   below it.
+> - **0.9.7:** with War Orchestration 0.6.0 or later loaded, war bands near you count toward the limit of real squads it shares between mods (4),
+>   so the mods together don't flood the roads. War bands already in a save always stay. Without War Orchestration nothing changes.
 > - **0.9.6:** co-op: joined players see the war on their World Map (sieges, planned attacks, marching bands, captured towns), and `dustlife status` tells them
 >   what it shows; `dustlife off` clears the markers.
 > - **0.9.5:** the whole war band joins a fight: it protects the members who are attacked or chased, not the first one who fights, and a member hit on

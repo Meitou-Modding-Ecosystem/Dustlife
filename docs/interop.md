@@ -84,3 +84,22 @@ held, renewed, claimed again, released and dropped.
 - Tests: `RivalryLinkTests` run against a stand-in with the 0.6.6 contract; `RivalryContractTests` check every member `RivalryLink` looks up
   against the Rivalry Core in `meitou.lock.json` (now `rivalry-core-0.6.5-beta.39661ed`; move the lock, and the engine to its `engine`
   commit, when a newer release is out).
+
+## Dustlife and War Orchestration: one limit of real squads (0.9.8)
+
+War Orchestration (`war.orchestration` 0.6.0+) shares one limit of real squads near the player, 4 now, between every mod's off-screen parties.
+With it loaded a Dustlife band becomes the game's squad only once it holds one of them (`RealSquadBudget.Claim`, key
+`pza.dustlife:<band>`), on top of Dustlife's own cap (`SquadConfig.MaxSquads`, also 4). `WarOrchestrationLink` finds the limit by its
+type name on one of the running world's systems, each time a world starts; without War Orchestration, or with one older than 0.6.0, nothing changes.
+
+- Claimed right before the spawn, and before Rivalry Core is asked, so a band that can't come takes no turn there. A spawn the game refuses, or
+  a band Rivalry Core holds back, gives it back at once.
+- Given back when the squad is beaten, removed, or taken back into the simulation. A squad let go in front of the player (its band's job is
+  done) keeps it until it is gone or out of sight. With `dustlife off` a squad keeps it only while in sight.
+- War Orchestration keeps claims in memory for as long as the game runs, so Dustlife gives its own back when a new world starts, and claims for
+  the squads in a save as soon as the world is ready, before any mod fields a new one.
+- **More squads in a save than are free:** all of them stay, as one may be in front of the player. Those over the limit ask again at each sync,
+  and no new band comes until each holds one.
+- War Orchestration is not declared in `meitou.json`, on purpose: the game refuses a mod whose optional dependency is lower in the mod list (or
+  outside a version range), and that would switch Dustlife off. The running world's systems are there whatever the order.
+- To see it: the daily `real squads` log line and `dustlife squads` end with "War Orchestration: ...". Tests: `SharedSquadsTests` (a stand-in API).
