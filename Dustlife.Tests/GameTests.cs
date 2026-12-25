@@ -63,6 +63,34 @@ public sealed class GameTests
         Assert.False(rel.HostileToPlayer(2));
     }
 
+    [Fact]
+    public void In_multiplayer_a_faction_at_war_with_any_clan_is_hostile_to_the_player()
+    {
+        // Dustlife's 0, 1, 2 are the game's 7, 3, 5; the host plays 20, a joined clan 21; 3 is at war with the host only, 5 with the joined clan only
+        var war = new HashSet<(int, int)> { (3, 20), (20, 3), (5, 21), (21, 5) };
+        var rel = new GameRelations([7, 3, 5], (a, b) => war.Contains((a, b)), f => war.Contains((f, 20)));
+
+        Assert.True(rel.HostileToPlayer(1));                  // before the first step: the host's clan only
+        Assert.False(rel.HostileToPlayer(2));
+
+        rel.Clans = new HashSet<int> { 20, 21 };
+        Assert.True(rel.HostileToPlayer(1));
+        Assert.True(rel.HostileToPlayer(2));                  // the joined clan's enemy keeps out of sight of it too
+        Assert.False(rel.HostileToPlayer(0));
+
+        rel.Clans = new HashSet<int> { 21, -1 };              // the host left: only the clans still playing count
+        Assert.False(rel.HostileToPlayer(1));
+        Assert.True(rel.HostileToPlayer(2));
+    }
+
+    [Fact]
+    public void A_clan_is_never_hostile_to_itself()
+    {
+        // a clan's own faction in the war's list (a player faction holding a town) is not its enemy, whatever the lookup says
+        var rel = new GameRelations([21], (_, _) => true, _ => false) { Clans = new HashSet<int> { 21 } };
+        Assert.False(rel.HostileToPlayer(0));
+    }
+
     static (Core.World W, TownWatch Watch, Relations Rel) Watched()
     {
         var w = new Core.World();

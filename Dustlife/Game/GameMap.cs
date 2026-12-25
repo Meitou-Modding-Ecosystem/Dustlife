@@ -95,8 +95,23 @@ public sealed class GameRelations(int[] gameIndex, Func<int, int, bool> hostile,
     /// <summary>The game's faction index of each Dustlife faction (-1: none).</summary>
     public int[] GameIndex => gameIndex;
 
+    /// <summary>
+    /// Every player clan's game faction (<see cref="GameSource.PlayerFactions"/>), set before each war step. Empty: the one player faction
+    /// that <c>hostileToPlayer</c> asks about. In multiplayer a faction at war with any clan counts as hostile to the player (0.9.7: only
+    /// the host's clan was asked, so a faction at war with a joined clan alone could appear out of thin air in front of it).
+    /// </summary>
+    public IReadOnlySet<int> Clans { get; set; } = new HashSet<int>();
+
     public bool Hostile(int a, int b) =>
         a >= 0 && b >= 0 && a < gameIndex.Length && b < gameIndex.Length && gameIndex[a] >= 0 && gameIndex[b] >= 0 && hostile(gameIndex[a], gameIndex[b]);
 
-    public bool HostileToPlayer(int faction) => faction >= 0 && faction < gameIndex.Length && gameIndex[faction] >= 0 && hostileToPlayer(gameIndex[faction]);
+    public bool HostileToPlayer(int faction)
+    {
+        if (faction < 0 || faction >= gameIndex.Length || gameIndex[faction] < 0) return false;
+        int game = gameIndex[faction];
+        if (Clans.Count == 0) return hostileToPlayer(game);
+        foreach (int clan in Clans)
+            if (clan >= 0 && clan != game && hostile(game, clan)) return true;
+        return false;
+    }
 }
