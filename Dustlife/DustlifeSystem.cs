@@ -163,6 +163,14 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
             : _squads.Summary(_host?.LastRefusal);
         log($"day {day}: {squads}");
         if (settings.NewsOnScreen) log($"day {day}: war news on screen: {NewsShown} lines shown, {NewsHeldBack} held back (at most {NewsPerStep} a step); of {NewsRead} events read, {NewsTooFar} too small or too far, {NewsNoText} without a sentence");
+        if (settings.MinorWars && _war != null)
+            foreach (var t in Game.MinorTheatres.All)
+            {
+                var m = _war.GetModule(t.Name) as Modules.Warfare;
+                string held = string.Join(", ", t.Factions.Select(k => _war.FindFaction(k)).Where(f => f >= 0)
+                    .Select(f => $"{_war.Factions[f].Name} {_war.Places.Count(p => p.Owner == f && t.Holds(p.Pos))}"));
+                log($"day {day}: minor war {t.Name}: {(m == null ? "not running" : $"{m.Fired.Captures} places taken, {_war.Bands.Count(x => x.Alive && x.Owner == t.Name)} bands")}; places held: {held}");
+            }
         if (settings.WarPlans || settings.SiegeSupply) log($"day {day}: {PlansSummary()}");
         if (settings.TownDamage || settings.TownRestoration) log($"day {day}: {_impact.Summary()}{(settings.TownRestoration && _supply.Running ? "; Supply Lines rebuilds the ruins, Dustlife only repairs towns" : "")}");
         if (settings.TownTakeovers) log($"day {day}: {_overrides.Summary()}");
@@ -207,6 +215,13 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
                 }
 
                 _pendingSave = null;
+            }
+
+            if (loaded && settings.MinorWars)
+            {
+                // the ground is set again at every load: a save from before the minor wars has none, and setting it twice changes nothing
+                int ground = Game.MinorTheatres.All.Sum(t => t.Apply(_war));
+                log($"minor faction wars: {ground} places are their factions' seats");
             }
 
             if (loaded && SwampState.Of(_war) is { Loaded: false })
@@ -256,6 +271,27 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
                         log(squadCfg.Templates.ContainsKey(key)
                             ? $"modded faction {name} joins the war; its real squads: {squadCfg.Templates[key].Invader} (attack), {squadCfg.Templates[key].Patrol} (patrol)"
                             : $"modded faction {name} joins the war off screen only: it has no roaming squad to use for real squads near you");
+                    }
+                }
+
+                if (settings.MinorWars)
+                {
+                    // a minor war's crews near you are its factions' own roaming squads; a faction without one fights off screen only
+                    foreach (var t in Game.MinorTheatres.All)
+                    {
+                        squadCfg.Wars.Add(t.Name);
+                        foreach (string key in t.Factions)
+                        {
+                            if (!squadCfg.Templates.ContainsKey(key))
+                            {
+                                if (Game.MinorTheatres.Patrols.TryGetValue(key, out string? patrol) && data.Db.Find(patrol) != null) squadCfg.Templates[key] = (patrol, patrol);
+                                else if (GameSource.WarTemplates(data, key) is { } tpl) squadCfg.Templates[key] = tpl;
+                            }
+                            string name = _war.FindFaction(key) is >= 0 and var fi ? _war.Factions[fi].Name : key;
+                            log(squadCfg.Templates.ContainsKey(key)
+                                ? $"minor war {t.Name}: {name}'s real squads: {squadCfg.Templates[key].Invader} (attack), {squadCfg.Templates[key].Patrol} (patrol)"
+                                : $"minor war {t.Name}: {name} fights off screen only: it has no roaming squad to use for real squads near you");
+                        }
                     }
                 }
 
@@ -463,6 +499,9 @@ public sealed class DustlifeSettings
 
     [Setting("Swamp gang war", Hint = "When Big Grim falls and another boss takes Shark, the Swamp's clans fight over each other's villages, fast and small, off screen. The Swamp Ninjas and Red Sabres fight either way. Shark itself is never touched (a test: off by default).")]
     public bool SwampTheatre { get; set; }
+
+    [Setting("Minor faction wars", Hint = "Small wars between minor factions the game's own records name as enemies, fast and off screen: the Reavers, Skeleton Bandits, Crab Raiders and Skin Bandits in the south-east, and Deadcat and the Cannibal Hunters against the Cannibals in the north. Camps change hands, a faction's home is never taken (a test: off by default).")]
+    public bool MinorWars { get; set; }
 
     [Setting("War news for The Wasteland Remembers", Hint = "With The Wasteland Remembers installed, towns near a fight talk about it: places taken, sieges given up, marches and raids.")]
     public bool WastelandNews { get; set; } = true;

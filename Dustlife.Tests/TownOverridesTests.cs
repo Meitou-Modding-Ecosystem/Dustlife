@@ -146,3 +146,41 @@ public sealed class TownOverridesTests
         Assert.Equal(0, res.TownOverrideCount);
     }
 }
+
+public class VersionPickTests
+{
+    static VersionCandidate C(string id, int depth, int order, int conditions, int unmet) => new(id, depth, order, conditions, unmet);
+
+    [Fact]
+    public void No_version_gives_none() => Assert.Null(TownOverrides.PickVersion([]));
+
+    [Fact]
+    public void The_first_stage_wins_over_a_later_one_listed_first()
+    {
+        // the Hub with Reactive World: stage 3 hangs under stage 2, and no stage's story conditions hold after a plain conquest
+        var pick = TownOverrides.PickVersion([C("stage 3", 3, 0, 3, 3), C("stage 2", 2, 1, 2, 2), C("stage 1", 1, 2, 1, 1)]);
+        Assert.Equal("stage 1", pick);
+    }
+
+    [Fact]
+    public void Of_two_first_stages_the_one_nearest_the_world_as_it_is_wins()
+    {
+        // Stack: "Prosperous" asks for more that is not so than "takeover"
+        var pick = TownOverrides.PickVersion([C("prosperous", 1, 0, 3, 3), C("takeover", 1, 1, 1, 1)]);
+        Assert.Equal("takeover", pick);
+    }
+
+    [Fact]
+    public void A_version_the_game_would_accept_now_wins_and_the_heaviest_of_those()
+    {
+        var pick = TownOverrides.PickVersion([C("plain", 1, 0, 0, 0), C("one holds", 2, 1, 1, 0), C("two hold", 2, 2, 2, 0), C("unmet", 1, 3, 4, 1)]);
+        Assert.Equal("two hold", pick);
+    }
+
+    [Fact]
+    public void With_one_version_nothing_changes() => Assert.Equal("only", TownOverrides.PickVersion([C("only", 2, 0, 2, 2)]));
+
+    [Fact]
+    public void Equal_versions_keep_the_data_order() =>
+        Assert.Equal("a", TownOverrides.PickVersion([C("a", 1, 0, 1, 1), C("b", 1, 1, 1, 1)]));
+}

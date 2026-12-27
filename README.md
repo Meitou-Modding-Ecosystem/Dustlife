@@ -1,7 +1,14 @@
 # Dustlife for Meitou
 
-> **Version 0.10.0** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
+> **Version 0.11.1** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
 >
+> - **0.11.1:** a minor war's siege is a real camp outside the place: it stands for about two hours, then walks in; at a place with no
+>   defenders left it walks in at once.
+> - **0.11.0:** minor faction wars (a test; setting, off by default): small, fast wars between minor factions the game's own records name as
+>   enemies. South-east: Reavers, Skeleton Bandits, Crab Raiders and Skin Bandits. North: Deadcat and the Cannibal Hunters against the
+>   Cannibals. Camps change hands, a faction's home is never taken. Near you their crews are real squads. More regions are to come.
+> - **0.10.1:** with "Off-screen town takeovers" on, a taken town gets the right version when the data has several for the same faction
+>   (Reactive World's story stages).
 > - **0.10.0:** the war shows. War news on screen: bigger war events from the whole map, and marches, raids and sieges near you, as the game's own
 >   notices (setting, on by default). Siege camps: a band besieging a town near you is a real camp outside it, more bands join it, and when the
 >   town is ready to fall they walk in and fight (setting, on by default). Factions added by other mods that hold a town join the war (setting, on

@@ -74,6 +74,47 @@ public sealed class SquadTests
         Assert.Equal(1, squads.HandedOver);
     }
 
+    static (World W, Band Band) MinorMarching()
+    {
+        var w = new World();
+        int re = w.AddFaction(MinorTheatres.Reavers, "Reavers", false, false);
+        int sk = w.AddFaction(MinorTheatres.SkeletonBandits, "Skeleton Bandits", false, false);
+        int iron = w.AddPlace("iron", "Iron HQ", Vector2.Zero, PlaceKind.Base, 1, sk);
+        w.AddPlace("ark", "Ark", new Vector2(80000, 0), PlaceKind.Base, 1, re);
+        w.AddModule(new Warfare(new WarfareConfig { Name = MinorTheatres.SouthEast.Name, SeedGarrisons = false }));
+        w.StartNew();
+        var band = w.FindBand(w.SpawnBand(re, 1, BandRole.Invader, new Vector2(60000, 0), MinorTheatres.SouthEast.Name))!;
+        w.Send(band, iron, BandRole.Invader);
+        return (w, band);
+    }
+
+    [Fact]
+    public void A_minor_wars_band_becomes_a_real_squad_only_when_its_war_is_listed_and_its_faction_has_a_squad()
+    {
+        var (w, band) = MinorMarching();
+        var game = new FakeGame();
+        var cfg = Lore.Squads();
+        cfg.Templates[MinorTheatres.Reavers] = ("reaver attack", "reaver patrol");
+        var squads = new Squads(cfg);
+        squads.Sync(w, game, [new Vector2(60000, 5000)]);              // its war is not listed: left off screen
+        Assert.Empty(game.Squads);
+
+        cfg.Wars.Add(MinorTheatres.SouthEast.Name);
+        squads.Sync(w, game, [new Vector2(60000, 5000)]);
+        var s = Assert.Single(game.Squads).Value;
+        Assert.Equal("reaver attack", s.Template);
+        Assert.True(band.External);
+
+        var (w2, _) = MinorMarching();                                  // listed, but the faction has no roaming squad: off screen only
+        var game2 = new FakeGame();
+        var cfg2 = Lore.Squads();
+        cfg2.Wars.Add(MinorTheatres.SouthEast.Name);
+        var squads2 = new Squads(cfg2);
+        squads2.Sync(w2, game2, [new Vector2(60000, 5000)]);
+        Assert.Empty(game2.Squads);
+        Assert.True(squads2.NoTemplate > 0);
+    }
+
     [Fact]
     public void The_squad_leads_the_band_and_a_beaten_squad_ends_it()
     {

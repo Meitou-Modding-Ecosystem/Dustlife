@@ -147,5 +147,7 @@
   "1 day": "1일",
   "{1} days": "{1}일",
   "1 hour": "1시간",
-  "{1} hours": "{1}시간"
+  "{1} hours": "{1}시간",
+  "Minor faction wars": "소세력 전쟁",
+  "Small wars between minor factions the game's own records name as enemies, fast and off screen: the Reavers, Skeleton Bandits, Crab Raiders and Skin Bandits in the south-east, and Deadcat and the Cannibal Hunters against the Cannibals in the north. Camps change hands, a faction's home is never taken (a test: off by default).": "게임 자체 데이터에서 서로 적으로 지정된 소세력 사이의 작은 전쟁입니다. 빠르게, 화면 밖에서 진행됩니다. 남동쪽에서는 리버, 스켈레톤 도적, 크랩 레이더, 스킨 도적이, 북쪽에서는 데드캣과 식인종 사냥꾼이 식인종과 싸웁니다. 야영지는 주인이 바뀌지만 세력의 본거지는 절대 빼앗기지 않습니다(테스트: 기본값은 꺼짐)."
 }

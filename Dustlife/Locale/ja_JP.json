@@ -147,5 +147,7 @@
   "1 day": "1日",
   "{1} days": "{1}日",
   "1 hour": "1時間",
-  "{1} hours": "{1}時間"
+  "{1} hours": "{1}時間",
+  "Minor faction wars": "小勢力の戦争",
+  "Small wars between minor factions the game's own records name as enemies, fast and off screen: the Reavers, Skeleton Bandits, Crab Raiders and Skin Bandits in the south-east, and Deadcat and the Cannibal Hunters against the Cannibals in the north. Camps change hands, a faction's home is never taken (a test: off by default).": "ゲーム自体のデータで敵同士とされている小勢力の小さな戦争。速く、画面外で進みます。南東ではリーバー、スケルトン盗賊、クラブレイダー、スキン盗賊が、北ではデッドキャットとカニバルハンターがカニバルと戦います。キャンプは持ち主が変わりますが、勢力の本拠地は決して奪われません（テスト：既定ではオフ）。"
 }

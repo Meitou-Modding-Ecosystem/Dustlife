@@ -96,6 +96,16 @@ public sealed class SquadConfig
     public float CampLoose = 500;
     /// <summary>Once the place is ready to fall, the camps in view walk in and fight its defenders for real.</summary>
     public bool CampAssault = true;
+    /// <summary>
+    /// A minor war has no siege clock, so its camp goes in by time: it stands at its camp point this many game hours (the player sees it
+    /// gather), then walks in. It goes in at once when the place has no defender left in the war (a walk-over).
+    /// </summary>
+    public float MinorCampHours = 2;
+    /// <summary>
+    /// The wars whose marching bands may become real squads, by their module name: the main war, and the minor wars when they are on.
+    /// A minor war's siege is a camp too; it walks in after <see cref="MinorCampHours"/>.
+    /// </summary>
+    public HashSet<string> Wars = ["warfare"];
     /// <summary>Squad templates by faction key: an invader's and a patrol's.</summary>
     public Dictionary<string, (string Invader, string Patrol)> Templates = [];
 }
@@ -126,6 +136,9 @@ public sealed class Squads(SquadConfig cfg)
     /// <summary>Where each camp stands; and the legs its people were walked back there, the camps sent in at a place ready to fall.</summary>
     readonly Dictionary<int, Vector2> _campAt = [];
     readonly HashSet<int> _assaulting = [];
+    /// <summary>When each minor-war camp began to stand at its point (game hours; not saved: a loaded camp waits again).</summary>
+    readonly Dictionary<int, double> _campSince = [];
+    public long MinorCampAssaults;
     public long CampGathered, CampAssaults;
 
     /// <summary>Where a camp belongs now: its camp point, or the place itself once that is ready to fall (the assault).</summary>
@@ -133,9 +146,24 @@ public sealed class Squads(SquadConfig cfg)
     {
         if (!_camps.Contains(b.Id) || b.State != BandState.Siege || w.PlaceById(b.Target) is not { } place) return null;
         if (!_campAt.TryGetValue(b.Id, out var at)) at = _campAt[b.Id] = CampPoint(place.Pos, b.Pos, Cfg.CampDistance);
-        if (Cfg.CampAssault && w.GetModule("warfare") is Modules.Warfare wf && place.Id < wf.Ps.Count && wf.Ps[place.Id].Phase >= 3)
+        bool minor = b.Owner != "warfare" && Cfg.Wars.Contains(b.Owner);
+        bool goIn;
+        if (minor)
         {
-            if (_assaulting.Add(b.Id)) CampAssaults++;
+            if (!_campSince.TryGetValue(b.Id, out double since)) since = _campSince[b.Id] = w.Now;
+            goIn = w.Now - since >= Cfg.MinorCampHours
+                || (w.GetModule(b.Owner) is Modules.Warfare mw && place.Id < mw.Ps.Count && mw.Ps[place.Id].SiegeSince >= 0);
+        }
+        else goIn = w.GetModule("warfare") is Modules.Warfare wf && place.Id < wf.Ps.Count && wf.Ps[place.Id].Phase >= 3;
+
+        if (Cfg.CampAssault && goIn)
+        {
+            if (_assaulting.Add(b.Id))
+            {
+                CampAssaults++;
+                if (minor) MinorCampAssaults++;
+            }
+
             return place.Pos;
         }
 
@@ -256,6 +284,8 @@ public sealed class Squads(SquadConfig cfg)
     readonly Dictionary<int, int> _calm = [];
     public const int CalmSteers = 5;
     public long StoodDown;
+    /// <summary>Walk orders given again between syncs to a marching squad in view.</summary>
+    public long Renewed;
 
     /// <summary>
     /// Runs about once a second, between syncs. An order beats every goal of a character's own mind, helping a squad mate included, so while
@@ -282,6 +312,13 @@ public sealed class Squads(SquadConfig cfg)
                 host.StandDown(squad);
                 if (!host.HoldStopsLoaded && w.FindBand(bandId) is { Alive: true, State: BandState.Moving or BandState.Retreat } b && host.March(squad, b.TargetPos)) Marched++;
                 else if (w.FindBand(bandId) is { Alive: true } camp) KeepCamp(w, host, camp, squad);
+            }
+            else if (_walked.Contains(bandId) && !_camps.Contains(bandId) && !host.HoldStopsLoaded
+                     && w.FindBand(bandId) is { Alive: true, State: BandState.Moving or BandState.Retreat } on && host.March(squad, on.TargetPos))
+            {
+                // a marching squad in view gets its walk order again at every steer, not only at each sync: a squad whose record has a
+                // patrol of its own (Cannibal raid 1, game run 2026-12-26) walked back between the orders and never arrived
+                Renewed++;
             }
         }
     }
@@ -361,6 +398,7 @@ public sealed class Squads(SquadConfig cfg)
     {
         foreach (int gone in _campAt.Keys.Where(k => !_camps.Contains(k)).ToList()) _campAt.Remove(gone);
         _assaulting.RemoveWhere(k => !_camps.Contains(k));
+        foreach (int gone in _campSince.Keys.Where(k => !_camps.Contains(k)).ToList()) _campSince.Remove(gone);
         foreach (var (bandId, squad) in _squadOf.ToList())
         {
             if (w.FindBand(bandId) is not { Alive: true } b) { Dismiss(host, bandId, squad); continue; }
@@ -549,7 +587,7 @@ public sealed class Squads(SquadConfig cfg)
         bool marching = false, templated = false;
         foreach (var b in w.Bands)
         {
-            if (!b.Alive || b.External || b.Owner != "warfare" || b.State != BandState.Moving || b.Role is not (BandRole.Invader or BandRole.Patrol or BandRole.Traveller)) continue;
+            if (!b.Alive || b.External || !Cfg.Wars.Contains(b.Owner) || b.State != BandState.Moving || b.Role is not (BandRole.Invader or BandRole.Patrol or BandRole.Traveller)) continue;
             if (_cooldownUntil.TryGetValue(b.Id, out long until) && Syncs <= until) continue;
             marching = true;
             if (!Cfg.Templates.ContainsKey(w.Factions[b.Faction].Key)) continue;
@@ -599,7 +637,7 @@ public sealed class Squads(SquadConfig cfg)
         float best = float.MaxValue;
         foreach (var b in w.Bands)
         {
-            if (!b.Alive || b.External || b.Owner != "warfare" || b.State != BandState.Siege || b.Role != BandRole.Invader) continue;
+            if (!b.Alive || b.External || !Cfg.Wars.Contains(b.Owner) || b.State != BandState.Siege || b.Role != BandRole.Invader) continue;
             if (!Cfg.Templates.ContainsKey(w.Factions[b.Faction].Key) || w.PlaceById(b.Target) is null) continue;
             float d = players.Min(p => Vector2.Distance(p, b.Pos));
             if (d > Cfg.HandOverRadius || d < Cfg.MinRadius) continue;
@@ -672,7 +710,7 @@ public sealed class Squads(SquadConfig cfg)
         string near = float.IsNaN(Nearest) ? "none" : Nearest.ToString("0", CultureInfo.InvariantCulture);
         string last = string.IsNullOrEmpty(refusal) ? "" : " (last: " + refusal + ")";
         return FormattableString.Invariant(
-            $"real squads: {HandedOver} handed over, {CampsHandedOver + CampsFromMarch} siege camps ({_camps.Count} now, {CampGathered} legs back to camp, {CampAssaults} sent in at a place ready to fall), {_squadOf.Count} in the game now, {LostWithSquad} lost with their squad, {Dismissed} done, {Marched} legs walked in view, {StoodDown} fights joined, {Relinked} found again, {GiveBackText()}, {LoadedText()}; of {Syncs} syncs: {NoPlayers} with none of the player's people, {AtCap} at the cap of {Cfg.MaxSquads}, {NoMarching} with no band marching, {NoTemplate} with no squad template, {OutOfRing} with none {Cfg.MinRadius:0} to {Cfg.HandOverRadius:0} away (nearest {near}), {SpawnRefused} spawns refused{last}, {HeldByGate} held back by the shared limits")
+            $"real squads: {HandedOver} handed over, {CampsHandedOver + CampsFromMarch} siege camps ({_camps.Count} now, {CampGathered} legs back to camp, {CampAssaults} sent in at a place ready to fall, {MinorCampAssaults} of them minor-war camps after {Cfg.MinorCampHours:0.#} h), {_squadOf.Count} in the game now, {LostWithSquad} lost with their squad, {Dismissed} done, {Marched} legs walked in view, {Renewed} walk orders renewed between syncs, {StoodDown} fights joined, {Relinked} found again, {GiveBackText()}, {LoadedText()}; of {Syncs} syncs: {NoPlayers} with none of the player's people, {AtCap} at the cap of {Cfg.MaxSquads}, {NoMarching} with no band marching, {NoTemplate} with no squad template, {OutOfRing} with none {Cfg.MinRadius:0} to {Cfg.HandOverRadius:0} away (nearest {near}), {SpawnRefused} spawns refused{last}, {HeldByGate} held back by the shared limits")
             + (Shared == null ? "" : "; War Orchestration: " + SharedText());
     }
 }

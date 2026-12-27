@@ -197,6 +197,33 @@ public sealed class GameTests
         Assert.Contains(war.Events, e => e.Type is EventType.Invasion or EventType.Battle);
         Assert.Equal(0, war.Repairs);
 
+        // the minor wars on the real map: every faction is there with ground in its circle, every home is a place, and the squad picker says
+        // which of them can be real squads near the player
+        {
+            var mw = GameSource.Build(data, new DustlifeSettings { MinorWars = true }).Item1;
+            var info = new List<string>();
+            foreach (var t in MinorTheatres.All)
+            {
+                Assert.NotNull(mw.GetModule(t.Name));
+                foreach (string home in t.Homes) Assert.Contains(mw.Places, p => p.Name == home && t.Holds(p.Pos) && p.Kind == PlaceKind.Base);
+                foreach (string f in t.Factions)
+                {
+                    int fi = mw.FindFaction(f);
+                    Assert.True(fi >= 0, f);
+                    Assert.Contains(mw.Places, p => p.Owner == fi && t.Holds(p.Pos));
+                    if (MinorTheatres.Patrols.TryGetValue(f, out string? patrol))
+                    {
+                        var rec = db.Find(patrol);
+                        Assert.True(rec != null && Meitou.Data.World.ResidentHomes.IsTemplate(rec), patrol);
+                        var tpl = Meitou.Data.Gameplay.SquadTemplate.From(rec!);
+                        info.Add($"{mw.Factions[fi].Name}: {rec!.Name}, spawns as faction {data.SpawnFactionOf(tpl)} (its own is {data.FactionIndex(f)}), trader {tpl.IsTrader}, unique {tpl.IsUnique}, size {GameSource.WarSquadSize(tpl)}");
+                    }
+                    else info.Add($"{mw.Factions[fi].Name}: picker {(GameSource.WarTemplates(data, f) is { } x ? db.Find(x.Invader)!.Name : "NONE")}");
+                }
+            }
+            File.WriteAllLines(Path.Combine(Path.GetTempPath(), "dustlife-minor-templates.txt"), info);
+        }
+
         // the Swamp gang war on the real map: turf set, the clans at peace until Shark changes, and the main war keeps out of the circle
         {
             var (sw, swRel) = GameSource.Build(data, new DustlifeSettings { SwampTheatre = true });
