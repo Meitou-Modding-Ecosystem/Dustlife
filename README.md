@@ -1,7 +1,11 @@
 # Dustlife for Meitou
 
-> **Version 0.9.8** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
+> **Version 0.10.0** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
 >
+> - **0.10.0:** the war shows. War news on screen: bigger war events from the whole map, and marches, raids and sieges near you, as the game's own
+>   notices (setting, on by default). Siege camps: a band besieging a town near you is a real camp outside it, more bands join it, and when the
+>   town is ready to fall they walk in and fight (setting, on by default). Factions added by other mods that hold a town join the war (setting, on
+>   by default). The Swamp gang war: once Shark changes boss the Swamp gangs fight over each other's villages (setting, off by default).
 > - **0.9.8:** Dustlife and War Orchestration can be in any order in the mod list. With 0.9.7 the game refused Dustlife when War Orchestration was
 >   below it.
 > - **0.9.7:** with War Orchestration 0.6.0 or later loaded, war bands near you count toward the limit of real squads it shares between mods (4),

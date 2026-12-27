@@ -173,10 +173,55 @@ public sealed class GameTests
             foreach (string id in (string[])[inv, pat])
                 Assert.Equal(Meitou.Data.Fcs.FcsRecordType.SquadTemplate, db.Find(id)?.Type);
 
+        // modded factions: the game's own are none of them, so the base game's war is the five's; and the squad picker, tried on the game's
+        // own factions, finds roaming war squads that are real squad templates (no traders, no unique squads)
+        Assert.Empty(GameSource.ModdedWarFactions(data, GameSource.Factions(data)));
+        Assert.False(GameSource.IsModded(data, Lore.HolyNation));
+        Assert.Equal(5, war.Modules.OfType<Dustlife.Modules.Warfare>().Single().Cfg.FactionKeys.Count);
+        foreach (string f in (string[])[Lore.HolyNation, Lore.Shek])
+        {
+            var picked = GameSource.WarTemplates(data, f);
+            Assert.NotNull(picked);
+            foreach (string id in (string[])[picked.Value.Invader, picked.Value.Patrol])
+            {
+                var t = Meitou.Data.Gameplay.SquadTemplate.From(db.Find(id)!);
+                Assert.False(t.IsTrader || t.IsUnique, id);
+                Assert.Equal(data.FactionIndex(f), data.SpawnFactionOf(t));
+            }
+            Assert.True(GameSource.WarSquadSize(Meitou.Data.Gameplay.SquadTemplate.From(db.Find(picked.Value.Invader)!))
+                >= GameSource.WarSquadSize(Meitou.Data.Gameplay.SquadTemplate.From(db.Find(picked.Value.Patrol)!)));
+        }
+
         war.StartNew();
         for (int h = 1; h <= 24 * 20; h++) war.Advance(h, rel);
         Assert.Contains(war.Events, e => e.Type is EventType.Invasion or EventType.Battle);
         Assert.Equal(0, war.Repairs);
+
+        // the Swamp gang war on the real map: turf set, the clans at peace until Shark changes, and the main war keeps out of the circle
+        {
+            var (sw, swRel) = GameSource.Build(data, new DustlifeSettings { SwampTheatre = true });
+            Assert.False(GameSource.SwampHot(data));
+            string Holder(string place) => sw.Places.First(p => p.Name == place && Vector2.Distance(p.Pos, SwampTheatre.Center) <= SwampTheatre.Radius) is { Owner: >= 0 } p ? sw.Factions[p.Owner].Key : "";
+            Assert.Equal(SwampTheatre.Hounds, Holder("Rot"));
+            Assert.Equal(SwampTheatre.Blackshifters, Holder("Mud Town"));
+            Assert.Equal(SwampTheatre.Grayflayers, Holder("Grayflayer Village"));
+            Assert.Equal(SwampTheatre.StoneRats, Holder("Stone Rat Village"));
+            Assert.Equal(SwampTheatre.Swampers, Holder("Shark"));
+            int ho = sw.FindFaction(SwampTheatre.Hounds), sr = sw.FindFaction(SwampTheatre.StoneRats);
+            Assert.False(swRel.Hostile(ho, sr));
+            sw.StartNew();
+            for (int h = 1; h <= 24 * 20; h++) sw.Advance(h, swRel);
+            var clans = SwampTheatre.Clans.Select(sw.FindFaction).ToHashSet();
+            Assert.DoesNotContain(sw.Bands, b => b.Alive && clans.Contains(b.Faction) && b.Owner == SwampTheatre.Name);
+            var big = new[] { Lore.HolyNation, Lore.UnitedCities, Lore.Shek, Lore.SlaveTraders, Lore.TradersGuild }.Select(sw.FindFaction).ToHashSet();
+            Assert.DoesNotContain(sw.Places, p => big.Contains(p.Owner) && p.Owner != p.OrigOwner && Vector2.Distance(p.Pos, SwampTheatre.Center) <= SwampTheatre.Radius);
+            Assert.True(SwampState.Of(sw)!.Set(sw, true));
+            Assert.True(swRel.Hostile(ho, sr));
+            for (int h = 24 * 20 + 1; h <= 24 * 50; h++) sw.Advance(h, swRel);
+            Assert.Contains(sw.Bands, b => b.Alive && clans.Contains(b.Faction) && b.Owner == SwampTheatre.Name);
+            Assert.Equal(SwampTheatre.Swampers, Holder("Shark"));
+            Assert.Equal(0, sw.Repairs);
+        }
 
         // a town the game changes reaches the war
         var watch = new TownWatch();

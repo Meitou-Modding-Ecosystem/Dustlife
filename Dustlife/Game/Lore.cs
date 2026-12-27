@@ -67,6 +67,26 @@ public static class Lore
         return cfg;
     }
 
+    /// <summary>
+    /// The war by the reference's rules alone (Anomaly's Warfare, as the private research has them): every faction that holds a place fights,
+    /// targets by the reference's score, no motives, doctrines, sieges with endurance, truces, plans, supply columns, economy cost, hold after
+    /// a taking or claims. Its timers are the reference's own, in game hours, times <paramref name="timeScale"/> (1 = as written for the
+    /// reference's small maps; Kenshi's distances are far longer). The reference's bugs are not copied.
+    /// </summary>
+    public static WarfareConfig ReferenceWar(float timeScale = 1)
+    {
+        float t = Math.Max(0.01f, timeScale);
+        return new()
+        {
+            DefenseHoursMin = 0.25f * t, DefenseHoursMax = 1.5f * t,           // 15 to 90 minutes
+            PatrolHoursMin = 1 * t, PatrolHoursMax = 4 * t,                    // 60 to 240
+            TargetHoursMin = 1 / 60f * t, TargetHoursMax = 9 / 60f * t,        // 1 to 9
+            DepartHoursMin = 5 / 60f * t, DepartHoursMax = 0.5f * t,           // 5 to 30
+            ResurgenceHoursMin = 0.5f * t, ResurgenceHoursMax = 2 * t,         // 30 to 120
+            PatrolRestMin = 1 * t, PatrolRestMax = 4 * t,                      // 60 to 240
+        };
+    }
+
     static WarfareConfig BaseWar(bool motives) => new()
     {
         // the reference's lore set-up also keeps an unguarded place with its holder until it is besieged undefended (claimsHold)

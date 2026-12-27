@@ -241,6 +241,12 @@ public sealed class CoreConfig
     /// out three times in four and takes the strongest band left. Off = the reference's rules.
     /// </summary>
     public bool WarlordsSurvive;
+    /// <summary>
+    /// The reference's off-screen fight (Anomaly's Warfare): a band's pool is its men times their skill; each strike takes 40 to 60% of the
+    /// striker's pool off the other side, a man falls for each skill's worth of it, and the two stay locked until one band is gone. No morale,
+    /// no rout. Off = Dustlife's rounds and morale breaks.
+    /// </summary>
+    public bool ReferenceCombat;
 }
 
 /// <summary>

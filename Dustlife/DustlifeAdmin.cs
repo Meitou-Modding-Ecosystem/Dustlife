@@ -10,9 +10,9 @@ namespace Dustlife;
 
 public sealed partial class DustlifeSystem
 {
-    public static readonly string[] AdminSubcommands = ["on", "off", "reset", "reload", "war", "bands", "siege", "town", "plans", "squads"];
+    public static readonly string[] AdminSubcommands = ["on", "off", "reset", "reload", "war", "bands", "siege", "town", "plans", "squads", "besiege", "starve"];
 
-    public const string AdminUsage = "dustlife help|status|war|bands|siege <town>|town <town>|plans|squads|on|off|reset [--yes]|reload";
+    public const string AdminUsage = "dustlife help|status|war|bands|siege <town>|town <town>|plans|squads|besiege <town>|starve <town>|on|off|reset [--yes]|reload";
 
     public const string AdminHelp = """
         Dustlife admin commands (help and status: anyone; the rest: single player, the server, or a player on the server's pza-admins.txt)
@@ -20,6 +20,8 @@ public sealed partial class DustlifeSystem
           dustlife war             the factions, the places they hold and their war bands
           dustlife bands           the war bands by what they are doing, and the nearest to the players
           dustlife siege <town>    who holds a town and who besieges it
+          dustlife besiege <town>  for tests: the nearest hostile war band besieges the town at once
+          dustlife starve <town>   for tests: a besieged town's stores run out, so it is ready to fall within the hour
           dustlife squads          the war bands that are real squads now: each member's order, and who is fighting
           dustlife town <town>     war wear, pending ruins/restorations and override state of a town
           dustlife plans [give]    the attacks being planned (give: puts stolen war orders in your bag, for tests)
@@ -55,7 +57,9 @@ public sealed partial class DustlifeSystem
         if (_war is not { } w) return $"{on}; no war yet";
         int alive = w.Bands.Count(b => b.Alive), marching = w.Bands.Count(b => b.Alive && b.State == BandState.Moving);
         return $"{on}; day {(int)(w.Now / 24)}: {w.Places.Count} places, {w.Factions.Count} factions, {alive} war bands ({marching} marching), " +
-               $"{w.BesiegedPlaces().Count} towns besieged, {_squads?.SquadOf.Count ?? 0} squads in the game";
+               $"{w.BesiegedPlaces().Count} towns besieged, {_squads?.SquadOf.Count ?? 0} squads in the game; " +
+               $"war news on screen {(settings.NewsOnScreen ? "on" : "off")}: {NewsShown} shown of {NewsRead} read ({NewsTooFar} too small or too far, {NewsNoText} without a sentence), " +
+               $"read up to event {NewsSeq} of {(w.Events.Count == 0 ? 0 : w.Events[^1].Seq)}";
     }
 
     internal string Admin(string[] words)
@@ -82,6 +86,8 @@ public sealed partial class DustlifeSystem
             "siege" => Siege(w, string.Join(' ', words.Skip(1))),
             "plans" => PlansCommand(w, words),
             "squads" => SquadsInGame(),
+            "besiege" => Besiege(w, string.Join(' ', words.Skip(1))),
+            "starve" => Starve(w, string.Join(' ', words.Skip(1))),
             "town" => TownState(w, string.Join(' ', words.Skip(1))),
             _ => "no such subcommand",
         };
@@ -92,8 +98,53 @@ public sealed partial class DustlifeSystem
         if (_squads is not { SquadOf.Count: > 0 } live || _host is not Game.EngineSquads host || _war is not { } w)
             return "no war bands are real squads now" + Shared("; ");
         return string.Join("\n", live.SquadOf.Select(s => $"band {s.Key} ({Named(w, w.FindBand(s.Key)?.Faction ?? -1)}, " +
-            $"{w.FindBand(s.Key)?.State.ToString().ToLowerInvariant() ?? "gone"}): {(host.Loaded(s.Value) ? host.Describe(s.Value) : "out of sight")}")) + Shared("\n");
+            $"{w.FindBand(s.Key)?.State.ToString().ToLowerInvariant() ?? "gone"}{CampText(w, live, s.Key)}): {(host.Loaded(s.Value) ? host.Describe(s.Value) : "out of sight")}")) +
+            $"\ncamps: {live.Camps.Count} now, {live.CampGathered} legs back to camp, {live.CampAssaults} sent in" + Shared("\n");
     }
+
+    /// <summary>For tests: the nearest war band hostile to a town's holder is put at its siege line at once, as if it had just arrived.</summary>
+    string Besiege(Core.World w, string town)
+    {
+        if (WarModule is not { } war || _rel == null) return "no war module";
+        var place = w.Places.Find(p => p.Name.Equals(town, StringComparison.OrdinalIgnoreCase));
+        if (place == null || place.Owner < 0) return $"no held town named '{town}'";
+        var band = w.Bands.Where(b => b.Alive && !b.External && b.Owner == "warfare" && b.Role != BandRole.Traveller && b.State != BandState.Siege
+                                      && w.Hostile(b.Faction, place.Owner, _rel))
+            .OrderBy(b => Vector2.DistanceSquared(b.Pos, place.Pos)).FirstOrDefault();
+        if (band == null)
+            return $"no free war band is hostile to {Named(w, place.Owner)} ({w.Bands.Count(b => b.Alive && b.Owner == "warfare")} warfare bands, " +
+                   $"{w.Bands.Count(b => b.Alive && w.Hostile(b.Faction, place.Owner, _rel))} hostile bands of any owner)";
+        band.Role = BandRole.Invader;
+        band.Target = place.Id;
+        band.TargetPos = place.Pos;
+        float d = Vector2.Distance(band.Pos, place.Pos);
+        band.Pos = d > 1 ? place.Pos + (band.Pos - place.Pos) / d * 2000 : place.Pos + new Vector2(2000, 0);
+        long before = w.Events.Count == 0 ? 0 : w.Events[^1].Seq;
+        war.OnArrive(w, band, _rel);
+        var last = w.Events.Count == 0 ? null : w.Events[^1];
+        string news = last != null && last.Seq > before
+            ? $"its news is event {last.Seq} ({last.Key}, importance {last.Importance}); the screen has read up to {NewsSeq}"
+            : $"no news event came of it (the last is {before}; the screen has read up to {NewsSeq})";
+        return $"{Named(w, band.Faction)} band {band.Id} ({band.Size}) besieges {place.Name} now (a test command); {news}";
+    }
+
+    /// <summary>For tests: a besieged town's siege clock is cut short, so the real "starving" and "ready to fall" steps come at once.</summary>
+    string Starve(Core.World w, string town)
+    {
+        if (WarModule is not { } war) return "no war module";
+        var place = w.Places.Find(p => p.Name.Equals(town, StringComparison.OrdinalIgnoreCase));
+        if (place == null || place.Id >= war.Ps.Count) return $"no town named '{town}'";
+        var s = war.Ps[place.Id];
+        if (s.Invested < 0) return $"{place.Name} is not besieged (or its siege clock has not started: wait a moment)";
+        s.Endurance = Math.Min(s.Endurance, (float)(w.Now - s.Invested) + 0.5f);
+        return $"{place.Name}'s stores run out: ready to fall within the hour (a test command); it was in phase {s.Phase}";
+    }
+
+    /// <summary>For a siege camp: where it stands and how far from its town.</summary>
+    static string CampText(Core.World w, Game.Squads live, int band) =>
+        live.Camps.Contains(band) && w.FindBand(band) is { } b && w.PlaceById(b.Target) is { } at
+            ? FormattableString.Invariant($", siege camp at {b.Pos.X:0} {b.Pos.Y:0}, {System.Numerics.Vector2.Distance(b.Pos, at.Pos):0} from {at.Name}")
+            : "";
 
     /// <summary>Dustlife's part of War Orchestration's shared limit, after <paramref name="before"/>; "" without it.</summary>
     string Shared(string before) => _squads is { Shared: not null } s ? before + "War Orchestration: " + s.SharedText() : "";
