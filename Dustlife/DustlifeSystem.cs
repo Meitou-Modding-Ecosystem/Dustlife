@@ -118,6 +118,8 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
             _clans = clans.Count;
         }
         _war.PlayerPos.AddRange(GameSource.PlayerPositions(world, clans));
+        if (SwampState.Of(_war) is { } swamp && swamp.Set(_war, GameSource.SwampHot(data)))
+            log(swamp.Hot ? "the Swamp: Shark has a new boss, and the clans go to war over the turf" : "the Swamp: no boss is left in Shark, and the clans' war ends");
         int steps = _war.Advance(world.GameHours, _rel);
         if (steps > 0 && _squads != null && _host != null)
         {
@@ -133,6 +135,7 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
         }
 
         var fresh = DrainFreshEvents();
+        if (settings.NewsOnScreen) ScreenNews(world, fresh);
         if ((settings.TownDamage || settings.TownRestoration) && _impactHost != null && _siteOfPlace != null)
             _impact.Step(_war, fresh, _impactHost, _siteOfPlace, _rel.GameIndex, settings.TownDamage, settings.TownRestoration, _supply.Running);
         if (settings.TownTakeovers && _overrideHost != null && _siteOfPlace != null)
@@ -159,6 +162,7 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
             ? (settings.RealSquads ? "real squads: off (the game's population system was not found)" : "real squads: off (setting)")
             : _squads.Summary(_host?.LastRefusal);
         log($"day {day}: {squads}");
+        if (settings.NewsOnScreen) log($"day {day}: war news on screen: {NewsShown} lines shown, {NewsHeldBack} held back (at most {NewsPerStep} a step); of {NewsRead} events read, {NewsTooFar} too small or too far, {NewsNoText} without a sentence");
         if (settings.WarPlans || settings.SiegeSupply) log($"day {day}: {PlansSummary()}");
         if (settings.TownDamage || settings.TownRestoration) log($"day {day}: {_impact.Summary()}{(settings.TownRestoration && _supply.Running ? "; Supply Lines rebuilds the ruins, Dustlife only repairs towns" : "")}");
         if (settings.TownTakeovers) log($"day {day}: {_overrides.Summary()}");
@@ -205,6 +209,12 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
                 _pendingSave = null;
             }
 
+            if (loaded && SwampState.Of(_war) is { Loaded: false })
+            {
+                int turf = SwampTheatre.Apply(_war);                         // a save from before the Swamp theatre: set its turf now
+                log($"the Swamp gang war is new to this save: {turf} turf places set");
+            }
+
             _war.Text = DustlifeText.War();                                  // the news in the game's language
             if (!loaded)
             {
@@ -234,7 +244,22 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
             {
                 bool limited = shared?.Find(world.SystemsOf<object>()) == true;
                 if (limited) log($"War Orchestration found: war bands near you count toward its {shared!.Cap} real squads shared by all mods");
-                _squads = new Squads(Lore.Squads()) { Shared = limited ? shared : null };
+                var squadCfg = Lore.Squads();
+                squadCfg.SiegeCamps = settings.SiegeCamps;
+                if (settings.ModdedFactions)
+                {
+                    foreach (string key in GameSource.ModdedWarFactions(data, GameSource.Factions(data)))
+                    {
+                        if (squadCfg.Templates.ContainsKey(key)) continue;
+                        if (GameSource.WarTemplates(data, key) is { } t) squadCfg.Templates[key] = t;
+                        string name = _war.FindFaction(key) is >= 0 and var fi ? _war.Factions[fi].Name : key;
+                        log(squadCfg.Templates.ContainsKey(key)
+                            ? $"modded faction {name} joins the war; its real squads: {squadCfg.Templates[key].Invader} (attack), {squadCfg.Templates[key].Patrol} (patrol)"
+                            : $"modded faction {name} joins the war off screen only: it has no roaming squad to use for real squads near you");
+                    }
+                }
+
+                _squads = new Squads(squadCfg) { Shared = limited ? shared : null };
                 _host = new EngineSquads(world, population, _rel.GameIndex, _siteOfPlace);
                 _squads.ClaimFound(_war, _host);
                 if (_squads.OverShared > 0)
@@ -289,6 +314,54 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
         }
 
         return fresh ?? [];
+    }
+
+    /// <summary>How near a smaller event must be to the player's people to be told on screen (world units; about 3 km).</summary>
+    const float NewsNear = 30000;
+    /// <summary>At most this many lines on screen per step of the war: a burst after a long step never floods the player's notices.</summary>
+    const int NewsPerStep = 3;
+    internal long NewsShown, NewsHeldBack;
+    /// <summary>Why an event was not told: every event read, those too far for their size, those with no sentence. And the last one read.</summary>
+    internal long NewsRead, NewsTooFar, NewsNoText;
+    internal long NewsSeq => _newsSeq;
+
+    /// <summary>
+    /// The war on the player's screen: the bigger events from the whole map, the smaller ones only near the player's people; the Swamp gangs'
+    /// fast war only near them too. Every human faction is told (the same line for all in multiplayer).
+    /// </summary>
+    void ScreenNews(Meitou.Simulation.World world, List<WorldEvent> fresh)
+    {
+        if (_war == null || fresh.Count == 0) return;
+        bool swampHot = SwampState.Of(_war) is { Hot: true };
+        int said = 0;
+        foreach (var e in fresh)
+        {
+            NewsRead++;
+            bool near = _war.PlayerPos.Count > 0 && _war.NearestPlayerDist(e.Pos) <= NewsNear;
+            bool swamp = swampHot && System.Numerics.Vector2.Distance(e.Pos, Game.SwampTheatre.Center) <= Game.SwampTheatre.Radius;
+            if (!(near ? e.Importance >= 1 : e.Importance >= 2 && !swamp))
+            {
+                NewsTooFar++;
+                continue;
+            }
+
+            if (said >= NewsPerStep)
+            {
+                NewsHeldBack++;
+                continue;
+            }
+
+            string text = _war.Say(e);
+            if (text.Length == 0)
+            {
+                NewsNoText++;
+                continue;
+            }
+
+            world.PostAll(text);
+            said++;
+            NewsShown++;
+        }
     }
 
     void News(List<WorldEvent> fresh)
@@ -364,6 +437,9 @@ public sealed class DustlifeSettings
     [Setting("Real squads near you", Hint = "A war band marching near your people becomes the game's own squad of its faction.")]
     public bool RealSquads { get; set; } = true;
 
+    [Setting("Siege camps near you", Hint = "A siege near your people is a real camp outside the town: the besiegers gather there band by band, and walk in when the town is ready to fall. Attack the camp and the siege loses those men. Needs \"Real squads near you\".")]
+    public bool SiegeCamps { get; set; } = true;
+
     [Setting("Siege damage and ruins", Hint = "Sieges and town falls damage and ruin buildings in the real world (never player-owned buildings).")]
     public bool TownDamage { get; set; } = true;
 
@@ -373,6 +449,9 @@ public sealed class DustlifeSettings
     [Setting("Off-screen town takeovers", Hint = "When Dustlife conquers a town off screen, switch it to a matching faction override and rehome its defeated garrison. This changes the town in your save for good (off by default).")]
     public bool TownTakeovers { get; set; }
 
+    [Setting("Modded factions join the war", Hint = "A faction added by another mod that holds a town fights the war too, against the enemies the game gives it. Near you its war bands use that faction's own roaming squads; a faction without any fights off screen only.")]
+    public bool ModdedFactions { get; set; } = true;
+
     [Setting("War plans", Hint = "Attacks on held towns are planned for two to four days. The Shinobi Thieves sell (or lose) copies of the orders: get one and the attack is marked on your map.")]
     public bool WarPlans { get; set; } = true;
 
@@ -381,6 +460,9 @@ public sealed class DustlifeSettings
 
     [Setting("Hub theatre", Hint = "The Shek and the Holy Nation raid each other's mines, farms and ruins round the Hub (a test: off by default).")]
     public bool HubTheatre { get; set; }
+
+    [Setting("Swamp gang war", Hint = "When Big Grim falls and another boss takes Shark, the Swamp's clans fight over each other's villages, fast and small, off screen. The Swamp Ninjas and Red Sabres fight either way. Shark itself is never touched (a test: off by default).")]
+    public bool SwampTheatre { get; set; }
 
     [Setting("War news for The Wasteland Remembers", Hint = "With The Wasteland Remembers installed, towns near a fight talk about it: places taken, sieges given up, marches and raids.")]
     public bool WastelandNews { get; set; } = true;
@@ -396,6 +478,9 @@ public sealed class DustlifeSettings
 
     [Setting("War bands strike outlaw camps", Hint = "With The Wasteland Remembers installed, a war band on its own ground scatters an outlaw camp it walks onto: only outlaws you have heard of, never in their first week, at most once a month, and never killing them (a test: off by default).")]
     public bool OutlawStrikes { get; set; }
+
+    [Setting("War news on screen", Hint = "Tells you the war's events as notices: sieges, places taken and broken sieges from the whole map, marches and raids only near your people.")]
+    public bool NewsOnScreen { get; set; } = true;
 
     [Setting("War news in the log", Hint = "Writes the war's bigger events to the game's log.")]
     public bool NewsInLog { get; set; } = true;

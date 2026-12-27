@@ -20,6 +20,8 @@ const float bastRadius = Lore.BastRadius, ucWeakBelow = Lore.UcWeakBelow;
 
 string mapPath = "", scenario = "", tag = "", outCsv = "dustlife_balance_runs.csv";
 int days = 90, runs = 1;
+float reference = 0, swamp = 0;
+int swampFrom = 0;
 bool motives = false, cutRoads = false, hub = false, plans = false, supply = false;
 string storyPath = "", snapPath = "";
 string edgesPath = "";
@@ -41,6 +43,9 @@ for (int i = 0; i < args.Length; i++)
         case "--edges": edgesPath = Next(); break;
         case "--cutroads": cutRoads = true; break;
         case "--hub": hub = true; break;
+        case "--swamp": swamp = float.Parse(Next(), CultureInfo.InvariantCulture); break;
+        case "--swamp-from": swampFrom = int.Parse(Next(), CultureInfo.InvariantCulture); break;
+        case "--reference": reference = float.Parse(Next(), CultureInfo.InvariantCulture); break;
         case "--plans": plans = true; break;
         case "--supply": supply = true; break;
         case "--story": storyPath = Next(); break;
@@ -78,6 +83,9 @@ Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
 if (plans || supply)
     Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
         $"  plans a run: {Mean(r => r.War.PlansMade):0.0} made, {Mean(r => r.War.PlansMarched):0.0} marched, {Mean(r => r.War.PlansCalledOff):0.0} called off | columns: {Mean(r => r.War.ColumnsSent):0.0} sent, {Mean(r => r.War.ColumnsIn):0.0} in, {Mean(r => r.War.ColumnsLost):0.0} lost, {Mean(r => r.War.ColumnsNoFood):0.0} no food, {Mean(r => r.War.ColumnsNoSource):0.0} no source"));
+if (swamp > 0)
+    Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+        $"  the Swamp (time scale {swamp}, war from day {swampFrom}): places taken {Mean(r => r.SwampTook[0]):0.0} / {Mean(r => r.SwampTook[1]):0.0} / {Mean(r => r.SwampTook[2]):0.0} (days 1-30/31-60/61-90), battles {Mean(r => r.SwampBattles):0} a run, still moving after day 60 in {results.Count(r => r.SwampLastDay > 60)} of {runs}, gangs holding turf at the end {Mean(r => r.SwampHolders):0.0} of 6, gang bands at the end {Mean(r => r.SwampBands):0.0} | most turf at the end: {string.Join(", ", results.GroupBy(r => r.SwampTop).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}"))}"));
 Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  marches on held places {Mean(r => r.War.Invasions):0.0} a run, claims {Mean(r => r.War.Claims):0.0}, sieges given up {Mean(r => r.War.SiegesGivenUp):0.0}, overrun {Mean(r => r.War.Overrun):0.0}"));
 {
     // the story metrics (design section 12): medians over the runs that had any
@@ -116,16 +124,24 @@ RunResult Run(ulong s)
     var w = new World();
     w.Rng.State = s == 0 ? 1 : unchecked(s * 0x9E3779B97F4A7C15UL);
     w.Cfg.Speed = Lore.GameSpeed;
-    w.Cfg.WarlordsSurvive = true;                      // F1, as the game runs it
-    var rel = map.Build(w);
+    w.Cfg.WarlordsSurvive = reference <= 0;            // F1, as the game runs it
+    w.Cfg.ReferenceCombat = reference > 0;
+    IRelations rel = map.Build(w);
+    if (swamp > 0)
+    {
+        SwampTheatre.Apply(w);
+        rel = new SwampRelations(rel, w, () => w.Now >= swampFrom * 24.0);
+    }
     if (edgesPath.Length > 0) roadsMatched = RoadFile.Load(edgesPath, w);
-    var war = Lore.War(motives, hub, plans, supply);
+    var war = reference > 0 ? Lore.ReferenceWar(reference) : Lore.War(motives, hub, plans, supply);
+    if (swamp > 0) war.LeaveOut.Add((SwampTheatre.Center, SwampTheatre.Radius));
     var economy = new Economy(Lore.Economy(cutRoads));
     w.AddModule(economy);                     // before Warfare: income counts before it spends
     w.AddModule(new Slavery());
     w.AddModule(new Fauna());
     var warfare = new Warfare(war);
     w.AddModule(warfare);
+    if (swamp > 0) w.AddModule(new Warfare(SwampTheatre.War(swamp)));
     w.StartNew();
     Scenario(w);
 
@@ -170,6 +186,11 @@ RunResult Run(ulong s)
                     told.Remove(e.Place);
                 }
                 if (w.PlaceById(e.Place) is not { } n) continue;
+                if (swamp > 0 && Vector2.Distance(n.Pos, SwampTheatre.Center) <= SwampTheatre.Radius)
+                {
+                    if (e.Type == EventType.Capture) { r.SwampTook[Math.Min(2, (day - 1) / 30)]++; r.SwampLastDay = day; }
+                    if (e.Type == EventType.Battle) r.SwampBattles++;
+                }
                 // falsifiers, measured from what happened, not from the rule's own code; "took a UC place" = the UC held it last
                 int prevHeld = e.B >= 0 ? e.B : lastHeld[n.Id];
                 bool onBast = Vector2.Distance(n.Pos, bastCenter) <= bastRadius;
@@ -242,6 +263,15 @@ RunResult Run(ulong s)
     r.RaidParties = warfare.Fired.RaidParties;
     r.War = warfare.Fired;
     if (w.Roads != null) (r.Cutters, r.BandBlocks) = (w.Roads.CuttersFound, w.Roads.BlockedByBand);
+    if (swamp > 0)
+    {
+        var turf = w.Places.Where(p => Vector2.Distance(p.Pos, SwampTheatre.Center) <= SwampTheatre.Radius && SwampTheatre.Turf.Any(t => t.Place == p.Name)).ToList();
+        var by = turf.Where(p => p.Owner >= 0).GroupBy(p => p.Owner).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).ToList();
+        r.SwampHolders = by.Count;
+        r.SwampTop = by.Count == 0 ? "nobody" : $"{w.Factions[by[0].Key].Name} x{by[0].Count()}";
+        r.SwampBands = w.Bands.Count(b => b.Alive && b.Owner == SwampTheatre.Name);
+    }
+
     return r;
 
     // a lore check that failed: counted, and with DL_FALSIFIERS=1 printed with the event behind it
@@ -288,6 +318,9 @@ sealed class RunResult
 {
     public int SiegeEnds, SiegeEndsEarly, SiegeEndsUntold;
     public ulong Seed;
+    public int[] SwampTook = new int[3];
+    public int SwampLastDay, SwampBattles, SwampHolders, SwampBands;
+    public string SwampTop = "";
     public (int Arcs, int Sieges, double SiegeDaysMedian, double FallShare, int Captures, int FlipBacks, double WarlordDaysMedian) Story;
     public int Exhaustions, Renewals;
     public (int Defender, int Third, int Fauna, int None) Broken;

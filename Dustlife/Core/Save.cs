@@ -77,7 +77,7 @@ public static class WorldSave
             using var r = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
             if (r.ReadUInt32() != Magic) throw new InvalidDataException("not a Dustlife save");
             int version = r.ReadInt32();
-            if (version != Version) throw new InvalidDataException($"Dustlife save version {version}, this build reads {Version}");
+            if (version != Version) throw new InvalidDataException($"Dustlife save version {version}, this build reads version {Version}");
             var core = World.ReadCore(r);
             int count = Count(r);
             var modules = new List<(string Name, byte[] Data)>();

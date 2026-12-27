@@ -664,7 +664,15 @@ public sealed class World
         a.Leader.Battles++;
         b.Leader.Battles++;
         Band? loser = null, winner = null;
-        for (int r = 0; r < Cfg.RoundsPerFight && r < 64 && a.Alive && b.Alive; r++)
+        for (int r = 0; Cfg.ReferenceCombat && r < 64 && a.Alive && b.Alive; r++)
+        {
+            float hitB = a.Size * a.Skill * Rng.Range(0.4f, 0.6f), hitA = b.Size * b.Skill * Rng.Range(0.4f, 0.6f);
+            int killB = Math.Max(1, (int)(hitB / Math.Max(0.1f, b.Skill))), killA = Math.Max(1, (int)(hitA / Math.Max(0.1f, a.Skill)));
+            LoseMembers(b, killB, a);
+            LoseMembers(a, killA, b);
+        }
+
+        for (int r = 0; !Cfg.ReferenceCombat && r < Cfg.RoundsPerFight && r < 64 && a.Alive && b.Alive; r++)
         {
             float pa = a.Power, pb = b.Power, tot = pa + pb + 0.001f;
             int killB = Rng.StochRound(Cfg.Lethality * a.Size * 2.0f * pa / tot);

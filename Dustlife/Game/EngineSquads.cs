@@ -31,7 +31,11 @@ public sealed class EngineSquads(Meitou.Simulation.World world, PopulationSystem
     /// <summary>One leg of a march in view (world units): a little more than a squad walks between two syncs, so its own mind gets the gaps.</summary>
     public const float Leg = 1200;
 
-    public bool March(int squad, Vector2 goal)
+    public bool March(int squad, Vector2 goal) => Walk(squad, goal, 50);
+
+    public bool Gather(int squad, Vector2 at, float loose) => Walk(squad, at, loose);
+
+    bool Walk(int squad, Vector2 goal, float within)
     {
         if (world.Platoons.Find(squad) is not { SquadId: >= 0 } p || world.Squads.Find(p.SquadId) is not { } sq) return false;
         var table = world.Characters;
@@ -49,7 +53,7 @@ public sealed class EngineSquads(Meitou.Simulation.World world, PopulationSystem
             var here = new Vector2(at.X, at.Z);
             var way = goal - here;
             float d = way.Length();
-            if (d < 50) continue;
+            if (d < within) continue;
             var to = here + way * (MathF.Min(d, Leg) / d);
             any |= world.GiveOrder(id, Meitou.Data.Gameplay.Ai.TaskType.MoveCusOrdered, point: new Vector3(to.X, at.Y, to.Y)) != Meitou.Simulation.Player.OrderCheck.Gone;
         }
