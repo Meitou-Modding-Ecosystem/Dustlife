@@ -147,5 +147,7 @@
   "1 day": "1 día",
   "{1} days": "{1} días",
   "1 hour": "1 hora",
-  "{1} hours": "{1} horas"
+  "{1} hours": "{1} horas",
+  "Minor faction wars": "Guerras de facciones menores",
+  "Small wars between minor factions the game's own records name as enemies, fast and off screen: the Reavers, Skeleton Bandits, Crab Raiders and Skin Bandits in the south-east, and Deadcat and the Cannibal Hunters against the Cannibals in the north. Camps change hands, a faction's home is never taken (a test: off by default).": "Pequeñas guerras entre facciones menores que los propios datos del juego señalan como enemigas, rápidas y fuera de pantalla: los Reavers, los Bandidos Esqueleto, los Asaltantes Cangrejo y los Bandidos de Piel en el sureste, y Deadcat y los Cazadores de Caníbales contra los Caníbales en el norte. Los campamentos cambian de manos; el hogar de una facción nunca se toma (una prueba: desactivado por defecto)."
 }

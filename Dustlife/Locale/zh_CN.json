@@ -147,5 +147,7 @@
   "1 day": "1天",
   "{1} days": "{1}天",
   "1 hour": "1小时",
-  "{1} hours": "{1}小时"
+  "{1} hours": "{1}小时",
+  "Minor faction wars": "小势力战争",
+  "Small wars between minor factions the game's own records name as enemies, fast and off screen: the Reavers, Skeleton Bandits, Crab Raiders and Skin Bandits in the south-east, and Deadcat and the Cannibal Hunters against the Cannibals in the north. Camps change hands, a faction's home is never taken (a test: off by default).": "游戏自身数据中互为敌人的小势力之间的小规模战争，节奏快，在屏幕外进行：东南部的掠夺者、骷髅强盗、螃蟹袭击者和剥皮强盗，以及北方的死猫和食人族猎人对抗食人族。营地会易主，但势力的老家永远不会被夺走（测试：默认关闭）。"
 }

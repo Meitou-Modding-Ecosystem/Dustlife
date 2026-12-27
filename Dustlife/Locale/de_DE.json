@@ -147,5 +147,7 @@
   "1 day": "1 Tag",
   "{1} days": "{1} Tage",
   "1 hour": "1 Stunde",
-  "{1} hours": "{1} Stunden"
+  "{1} hours": "{1} Stunden",
+  "Minor faction wars": "Kriege kleiner Fraktionen",
+  "Small wars between minor factions the game's own records name as enemies, fast and off screen: the Reavers, Skeleton Bandits, Crab Raiders and Skin Bandits in the south-east, and Deadcat and the Cannibal Hunters against the Cannibals in the north. Camps change hands, a faction's home is never taken (a test: off by default).": "Kleine Kriege zwischen kleinen Fraktionen, die in den Daten des Spiels selbst als Feinde stehen, schnell und abseits des Bildschirms: Reavers, Skelettbanditen, Krabbenräuber und Hautbanditen im Südosten sowie Deadcat und die Kannibalenjäger gegen die Kannibalen im Norden. Lager wechseln den Besitzer, die Heimat einer Fraktion wird nie eingenommen (ein Test: standardmäßig aus)."
 }

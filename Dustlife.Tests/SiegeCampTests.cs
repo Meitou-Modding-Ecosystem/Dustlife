@@ -252,4 +252,51 @@ public class SiegeCampTests
         Assert.Equal(0, squads.GivenBackFar);
         Assert.True(bands[0].External);
     }
+
+    static (World W, Band Band, Squads Squads, FakeGame Game) MinorSiege(float hours)
+    {
+        var w = new World();
+        int re = w.AddFaction(MinorTheatres.Reavers, "Reavers", false, false);
+        int sk = w.AddFaction(MinorTheatres.SkeletonBandits, "Skeleton Bandits", false, false);
+        int iron = w.AddPlace("iron", "Iron HQ", Vector2.Zero, PlaceKind.Base, 1, sk);
+        w.AddPlace("ark", "Ark", new Vector2(80000, 0), PlaceKind.Base, 1, re);
+        w.AddModule(new Warfare(new WarfareConfig { Name = MinorTheatres.SouthEast.Name, SeedGarrisons = false }));
+        w.StartNew();
+        var b = w.FindBand(w.SpawnBand(re, 1, BandRole.Invader, new Vector2(1000, 0), MinorTheatres.SouthEast.Name))!;
+        b.Target = iron;
+        b.TargetPos = Vector2.Zero;
+        b.State = BandState.Siege;
+        b.StayUntil = 1e9;
+        var cfg = Lore.Squads();
+        cfg.Wars.Add(MinorTheatres.SouthEast.Name);
+        cfg.Templates[MinorTheatres.Reavers] = ("reaver patrol", "reaver patrol");
+        cfg.MinorCampHours = hours;
+        return (w, b, new Squads(cfg), new FakeGame());
+    }
+
+    [Fact]
+    public void A_minor_wars_siege_is_a_camp_that_walks_in_after_its_camp_time_or_at_once_at_an_undefended_place()
+    {
+        var (w, band, squads, game) = MinorSiege(100);
+        squads.Sync(w, game, [Near]);
+        var camp = Assert.Single(game.Squads).Value;                   // a minor war's siege near the player is a real camp too
+        Assert.Equal(squads.Cfg.CampDistance, Vector2.Distance(camp.Pos, Vector2.Zero), 1f);
+        squads.Sync(w, game, [Near]);
+        Assert.Empty(game.Gathers);                                    // its camp time is not up: it stands
+        Assert.Equal(0, squads.CampAssaults);
+
+        squads.Cfg.MinorCampHours = 0;                                 // the time is up
+        squads.Sync(w, game, [Near]);
+        Assert.Equal(Vector2.Zero, Assert.Single(game.Gathers).At);    // into the place itself
+        squads.Sync(w, game, [Near]);
+        Assert.Equal(1, squads.CampAssaults);
+        Assert.Equal(1, squads.MinorCampAssaults);
+
+        var (w2, b2, squads2, game2) = MinorSiege(100);                // no defender left in the war: in at once
+        squads2.Sync(w2, game2, [Near]);
+        ((Warfare)w2.GetModule(MinorTheatres.SouthEast.Name)!).Ps[b2.Target].SiegeSince = 0;
+        squads2.Sync(w2, game2, [Near]);
+        Assert.Equal(Vector2.Zero, Assert.Single(game2.Gathers).At);
+        Assert.Equal(1, squads2.MinorCampAssaults);
+    }
 }

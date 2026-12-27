@@ -43,6 +43,13 @@ public static class GameSource
             w.AddModule(new Warfare(SwampTheatre.War(SwampTheatre.Pace)));
         }
 
+        if (settings.MinorWars)
+            foreach (var t in MinorTheatres.All)
+            {
+                t.Apply(w);
+                w.AddModule(new Warfare(t.War()));
+            }
+
         var relations = data.Relations;
         int[] gameIndex = [.. w.Factions.Select(f => relations.IndexOf(f.Key))];
         HashSet<int> clans = [.. SwampTheatre.Clans.Select(relations.IndexOf).Where(i => i >= 0)];

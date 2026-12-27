@@ -1,5 +1,6 @@
 // Dustlife (A-Life for Kenshi) for Meitou: the `dustlife` console command (status, on|off, reset, reload, war, bands, siege). Author:
 // PZA. Licence: GPLv3 or later.
+using System.Globalization;
 using System.Numerics;
 using System.Text;
 using Dustlife.Core;
@@ -10,9 +11,9 @@ namespace Dustlife;
 
 public sealed partial class DustlifeSystem
 {
-    public static readonly string[] AdminSubcommands = ["on", "off", "reset", "reload", "war", "bands", "siege", "town", "plans", "squads", "besiege", "starve"];
+    public static readonly string[] AdminSubcommands = ["on", "off", "reset", "reload", "war", "bands", "siege", "town", "plans", "squads", "besiege", "starve", "feud"];
 
-    public const string AdminUsage = "dustlife help|status|war|bands|siege <town>|town <town>|plans|squads|besiege <town>|starve <town>|on|off|reset [--yes]|reload";
+    public const string AdminUsage = "dustlife help|status|war|bands|siege <town>|town <town>|plans|squads|besiege <town>|starve <town>|feud <place>|on|off|reset [--yes]|reload";
 
     public const string AdminHelp = """
         Dustlife admin commands (help and status: anyone; the rest: single player, the server, or a player on the server's pza-admins.txt)
@@ -22,6 +23,7 @@ public sealed partial class DustlifeSystem
           dustlife siege <town>    who holds a town and who besieges it
           dustlife besiege <town>  for tests: the nearest hostile war band besieges the town at once
           dustlife starve <town>   for tests: a besieged town's stores run out, so it is ready to fall within the hour
+          dustlife feud <place>    for tests: a minor war's nearest hostile crew marches on the place at once, from at most 9 km
           dustlife squads          the war bands that are real squads now: each member's order, and who is fighting
           dustlife town <town>     war wear, pending ruins/restorations and override state of a town
           dustlife plans [give]    the attacks being planned (give: puts stolen war orders in your bag, for tests)
@@ -88,6 +90,7 @@ public sealed partial class DustlifeSystem
             "squads" => SquadsInGame(),
             "besiege" => Besiege(w, string.Join(' ', words.Skip(1))),
             "starve" => Starve(w, string.Join(' ', words.Skip(1))),
+            "feud" => Feud(w, string.Join(' ', words.Skip(1))),
             "town" => TownState(w, string.Join(' ', words.Skip(1))),
             _ => "no such subcommand",
         };
@@ -96,7 +99,7 @@ public sealed partial class DustlifeSystem
     string SquadsInGame()
     {
         if (_squads is not { SquadOf.Count: > 0 } live || _host is not Game.EngineSquads host || _war is not { } w)
-            return "no war bands are real squads now" + Shared("; ");
+            return "no war bands are real squads now" + Shared("; ") + (_squads == null ? "" : "; " + _squads.Summary(_host?.LastRefusal));
         return string.Join("\n", live.SquadOf.Select(s => $"band {s.Key} ({Named(w, w.FindBand(s.Key)?.Faction ?? -1)}, " +
             $"{w.FindBand(s.Key)?.State.ToString().ToLowerInvariant() ?? "gone"}{CampText(w, live, s.Key)}): {(host.Loaded(s.Value) ? host.Describe(s.Value) : "out of sight")}")) +
             $"\ncamps: {live.Camps.Count} now, {live.CampGathered} legs back to camp, {live.CampAssaults} sent in" + Shared("\n");
@@ -126,6 +129,40 @@ public sealed partial class DustlifeSystem
             ? $"its news is event {last.Seq} ({last.Key}, importance {last.Importance}); the screen has read up to {NewsSeq}"
             : $"no news event came of it (the last is {before}; the screen has read up to {NewsSeq})";
         return $"{Named(w, band.Faction)} band {band.Id} ({band.Size}) besieges {place.Name} now (a test command); {news}";
+    }
+
+    /// <summary>
+    /// For tests: the nearest free crew of a minor war that is hostile to a place's holder marches on it at once (one is raised at its
+    /// faction's nearest seat when none is free), starting at most 9 km out. The answer gives where it is, so a test can stand near its road.
+    /// </summary>
+    string Feud(Core.World w, string name) => _rel == null ? "no war" : FeudOn(w, _rel, name);
+
+    internal static string FeudOn(Core.World w, IRelations rel, string name)
+    {
+        var theatres = Game.MinorTheatres.All.Where(t => w.GetModule(t.Name) != null).ToList();
+        if (theatres.Count == 0) return "no minor war is running (setting \"Minor faction wars\" is off)";
+        var place = w.Places.Where(p => p.Owner >= 0 && p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && theatres.Any(t => t.Holds(p.Pos))).FirstOrDefault();
+        if (place == null) return $"no held place named '{name}' inside a minor war's circle";
+        var t = theatres.First(x => x.Holds(place.Pos));
+        if (!t.Factions.Contains(w.Factions[place.Owner].Key)) return $"{place.Name} is held by {Named(w, place.Owner)}, who is not in {t.Name}";
+        var band = w.Bands.Where(b => b.Alive && !b.External && b.Owner == t.Name && b.State != BandState.Siege && w.Hostile(b.Faction, place.Owner, rel))
+            .OrderBy(b => Vector2.DistanceSquared(b.Pos, place.Pos)).FirstOrDefault();
+        string how = "the nearest free crew";
+        if (band == null)
+        {
+            var seat = w.Places.Where(p => p.Owner >= 0 && p.Id != place.Id && t.Holds(p.Pos) && t.Factions.Contains(w.Factions[p.Owner].Key) && w.Hostile(p.Owner, place.Owner, rel))
+                .OrderBy(p => Vector2.DistanceSquared(p.Pos, place.Pos)).FirstOrDefault();
+            if (seat == null) return $"nobody in {t.Name} is hostile to {Named(w, place.Owner)} in the game's relations";
+            band = w.FindBand(w.SpawnBand(seat.Owner, seat.Id, BandRole.Invader, seat.Pos, t.Name));
+            if (band == null) return $"no crew could be raised at {seat.Name}";
+            how = $"a crew raised at {seat.Name}";
+        }
+
+        float d = Vector2.Distance(band.Pos, place.Pos);
+        if (d > 9000) band.Pos = place.Pos + (band.Pos - place.Pos) / d * 9000;
+        w.Send(band, place.Id, BandRole.Invader);
+        return string.Create(CultureInfo.InvariantCulture,
+            $"{Named(w, band.Faction)} band {band.Id} ({band.Size}), {how}, marches on {place.Name} now from ({band.Pos.X:0}, {band.Pos.Y:0}), {Vector2.Distance(band.Pos, place.Pos):0} away; {place.Name} is at ({place.Pos.X:0}, {place.Pos.Y:0}) (a test command)");
     }
 
     /// <summary>For tests: a besieged town's siege clock is cut short, so the real "starving" and "ready to fall" steps come at once.</summary>
