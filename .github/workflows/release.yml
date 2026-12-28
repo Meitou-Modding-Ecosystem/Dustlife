@@ -16,13 +16,13 @@ jobs:
   release-gate:
     permissions:
       contents: read
-    uses: TheIvoryDisaster/GutenStructure/.github/workflows/release-gate.yml@35828a0aa8752f1fc56a9dbdd35b330bf3520ab2
+    uses: TheIvoryDisaster/GutenStructure/.github/workflows/release-gate.yml@70d71946382f5f1e16c3dbe1168366bc3cd10a46
 
   release:
     needs: release-gate
     permissions:
       contents: write
-    uses: TheIvoryDisaster/GutenStructure/.github/workflows/package-meitou-mod.yml@35828a0aa8752f1fc56a9dbdd35b330bf3520ab2
+    uses: TheIvoryDisaster/GutenStructure/.github/workflows/package-meitou-mod.yml@70d71946382f5f1e16c3dbe1168366bc3cd10a46
     with:
       mod-folder: Dustlife
       slug: dustlife
