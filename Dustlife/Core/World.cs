@@ -172,6 +172,13 @@ public sealed class World
         if (b.Faction >= 0 && b.Faction < Factions.Count) Factions[b.Faction].Lost++;
     }
 
+    /// <summary>Takes a band off the map without a loss (its job is done).</summary>
+    public void Disband(Band b)
+    {
+        b.Size = 0;
+        b.State = BandState.Dead;
+    }
+
     /// <summary>
     /// Whether two factions fight: never a faction itself; fauna fight people but not each other; else all-out war or the game's relations.
     /// </summary>
@@ -191,6 +198,17 @@ public sealed class World
 
     public bool Settled(Band b, int placeId) =>
         PlaceById(placeId) is { } p && b.State == BandState.Settled && Vector2.DistanceSquared(b.Pos, p.Pos) < Cfg.PlaceRadius * Cfg.PlaceRadius;
+
+    /// <summary>
+    /// Whether a living band of this faction besieges the place now.
+    /// </summary>
+    public bool Besieges(int faction, int place) =>
+        Bands.Any(b => b.Alive && b.Faction == faction && b.State == BandState.Siege && b.Target == place);
+
+    /// <summary>
+    /// Whether anyone at all besieges the place now.
+    /// </summary>
+    public bool Besieged(int place) => Bands.Any(b => b.Alive && b.State == BandState.Siege && b.Target == place);
 
     /// <summary>
     /// The places some living band is besieging now.
@@ -610,7 +628,7 @@ public sealed class World
             return;
         }
 
-        // battle scars (KVS): the leader may fall, or come out scarred and harder
+        // battle wounds (KVS): the leader may fall, or come out scarred and harder
         float leaderRisk = 0.5f * n / before / w.Leader.Toughness;
         if (Cfg.WarlordsSurvive && w.Leader.Id > 0 && Factions[w.Faction].Warlord == w.Leader.Id) leaderRisk *= 0.25f;   // he leads from behind the line
         if (Rng.Chance(leaderRisk))
@@ -632,9 +650,9 @@ public sealed class World
         }
         else if (Rng.Chance(0.25f))
         {
-            if (w.Leader.Scars < 1000) w.Leader.Scars++;
+            if (w.Leader.Wounds < 1000) w.Leader.Wounds++;
             w.Leader.Toughness = Math.Clamp(w.Leader.Toughness + 0.12f, 1.0f, 2.5f);
-            int e = Math.Min(w.Leader.Scars - 1, 6);
+            int e = Math.Min(w.Leader.Wounds - 1, 6);
             if (w.Leader.Epithet.Length == 0 || Rng.Chance(0.4f)) w.Leader.Epithet = Epithets[Rng.Int(0, e)];
             Emit(EventType.Scar, w.Faction, -1, -1, w.Pos, 0, "scar", w.Leader.Name, Where(w.Pos), FullName(w.Leader));
         }
@@ -646,7 +664,15 @@ public sealed class World
         a.Leader.Battles++;
         b.Leader.Battles++;
         Band? loser = null, winner = null;
-        for (int r = 0; r < Cfg.RoundsPerFight && r < 64 && a.Alive && b.Alive; r++)
+        for (int r = 0; Cfg.ReferenceCombat && r < 64 && a.Alive && b.Alive; r++)
+        {
+            float hitB = a.Size * a.Skill * Rng.Range(0.4f, 0.6f), hitA = b.Size * b.Skill * Rng.Range(0.4f, 0.6f);
+            int killB = Math.Max(1, (int)(hitB / Math.Max(0.1f, b.Skill))), killA = Math.Max(1, (int)(hitA / Math.Max(0.1f, a.Skill)));
+            LoseMembers(b, killB, a);
+            LoseMembers(a, killA, b);
+        }
+
+        for (int r = 0; !Cfg.ReferenceCombat && r < Cfg.RoundsPerFight && r < 64 && a.Alive && b.Alive; r++)
         {
             float pa = a.Power, pb = b.Power, tot = pa + pb + 0.001f;
             int killB = Rng.StochRound(Cfg.Lethality * a.Size * 2.0f * pa / tot);
@@ -803,7 +829,7 @@ public sealed class World
         foreach (float a in l.Axes) w.Write(a);
         w.Write(l.Kills);
         w.Write(l.Battles);
-        w.Write(l.Scars);
+        w.Write(l.Wounds);
         w.Write(l.Captures);
         w.Write(l.PlayerWins);
         w.Write(l.PlayerLosses);
@@ -828,7 +854,7 @@ public sealed class World
         for (int i = 0; i < Leader.AxisCount; i++) l.Axes[i] = Math.Clamp(WorldSave.Fin(r), 0, 1);
         l.Kills = r.ReadInt32();
         l.Battles = r.ReadInt32();
-        l.Scars = r.ReadInt32();
+        l.Wounds = r.ReadInt32();
         l.Captures = r.ReadInt32();
         l.PlayerWins = r.ReadInt32();
         l.PlayerLosses = r.ReadInt32();

@@ -29,13 +29,211 @@ public static class GameSource
         w.AddModule(new Economy(Lore.Economy(settings.CutRoads)));
         w.AddModule(new Slavery());
         w.AddModule(new Fauna());
-        w.AddModule(new Warfare(Lore.War(settings.Motives, settings.HubTheatre)));
+        var war = Lore.War(settings.Motives, settings.HubTheatre, settings.WarPlans, settings.SiegeSupply);
+        if (settings.ModdedFactions) war.FactionKeys.AddRange(ModdedWarFactions(data, factions).Where(k => !war.FactionKeys.Contains(k)));
+        var rules = DustlifeRules.Read();                      // what other mods asked for: by code (DustlifeRules), then by file (RulesFile)
+        List<string> notes = RulesFile.ReadAll(ModFiles(data), rules);
+        if (rules.Any) notes.Add("rules in effect: " + rules.Text());
+        war.FactionKeys.AddRange(rules.MainWar.Order(StringComparer.Ordinal).Where(k => !war.FactionKeys.Contains(k) && factions.Any(f => f.Key == k)));
+        SwampState? swamp = null;
+        if (settings.SwampTheatre) war.LeaveOut.Add((SwampTheatre.Center, SwampTheatre.Radius));
+        MarkRuins(w, data, war.FactionKeys);
+        w.AddModule(new Warfare(war));
+        if (settings.SwampTheatre)
+        {
+            SwampTheatre.Apply(w);
+            swamp = new SwampState();
+            w.AddModule(swamp);
+            swamp.Sync(w);
+            w.AddModule(new Warfare(SwampTheatre.War(SwampTheatre.Pace)));
+        }
 
         var relations = data.Relations;
         int[] gameIndex = [.. w.Factions.Select(f => relations.IndexOf(f.Key))];
-        var rel = new GameRelations(gameIndex, relations.IsHostile, f => relations.PlayerFaction >= 0 && relations.IsHostile(f, relations.PlayerFaction));
+        IReadOnlyList<MinorTheatre> theatres = MinorTheatres.All;
+        var raidCfg = RaidRules.Config();
+        bool fromData = settings.DataFeuds && (settings.MinorWars || settings.Raids);
+        if (fromData)
+        {
+            // who feuds and who raids is read from the loaded records, so an overhaul's factions and towns are found by themselves
+            var options = FeudFinder.ForGame(war.FactionKeys);
+            // "allow" lifts Dustlife's own hold on a faction; "forbid" wins over "allow" (someone said no)
+            options.Skip = [.. options.Skip.Where(k => !rules.Allowed.Contains(k)).Concat(rules.Forbidden).Distinct()];
+            // a faction fields fighters when the data gives it a squad that leaves its town, when its squad was picked by hand, or when a mod says so
+            var fielders = Fielders(data);
+            options.CanField = k => fielders.Contains(k) || MinorTheatres.Patrols.ContainsKey(k) || RaidRules.Squads.ContainsKey(k) || rules.Allowed.Contains(k) || rules.Squads.ContainsKey(k);
+            var recorded = NamedEnemies(data, gameIndex);
+            bool Named(int a, int b) => recorded(a, b) || (a >= 0 && b >= 0 && a < w.Factions.Count && b < w.Factions.Count && rules.Feud(w.Factions[a].Key, w.Factions[b].Key));
+            var plan = FeudFinder.Find(w, Named, options);
+
+            theatres = plan.Theatres;
+            notes.AddRange(plan.Notes);
+            raidCfg = new RaidsConfig { Name = RaidRules.Name, Rules = plan.Raids };
+        }
+
+        if (settings.MinorWars)
+            foreach (var t in theatres)
+            {
+                t.Apply(w);
+                w.AddModule(new Warfare(t.War()));
+            }
+
+        if (settings.Raids) w.AddModule(new Raids(raidCfg));
+        if (settings.FiefdomWar)                               // does nothing until the game's side adds a player's town
+        {
+            var threats = new TownThreatsConfig();
+            // an attack is only ever one the player can see: without real squads and their camps nobody marches
+            if (settings.RealSquads && settings.SiegeCamps)
+                foreach (var (key, a) in TownAttackers.Find(data, settings.ModdedFactions)) threats.Attackers[key] = (a.People, a.Reach);
+            w.AddModule(new TownThreats(threats));
+        }
+        w.AddModule(new FeudState(settings.MinorWars ? theatres : [], notes, fromData));
+
+        HashSet<int> clans = [.. SwampTheatre.Clans.Select(relations.IndexOf).Where(i => i >= 0)];
+        Func<int, int, bool> hostile = swamp == null ? relations.IsHostile
+            : (a, b) => relations.IsHostile(a, b) || (a != b && swamp.Hot && clans.Contains(a) && clans.Contains(b));   // the clans' war is not the game's
+        var rel = new GameRelations(gameIndex, hostile, f => relations.PlayerFaction >= 0 && relations.IsHostile(f, relations.PlayerFaction));
         return (w, rel);
     }
+
+    /// <summary>The game's own data files: a faction first defined by any other file comes from a mod.</summary>
+    static readonly HashSet<string> VanillaFiles = new(StringComparer.OrdinalIgnoreCase) { "gamedata.base", "Newwworld.mod", "Dialogue.mod", "rebirth.mod" };
+
+    /// <summary>Whether a mod's file defined the faction (not one of the game's four). A record the data does not have is not a mod's.</summary>
+    public static bool IsModded(PopulationData data, string factionId) =>
+        data.Db.Find(factionId) is { } r && !VanillaFiles.Contains(Path.GetFileName(r.DefinedBy));
+
+    /// <summary>
+    /// The mod-added factions that join the war: people (no animal faction) holding a placed town. Their enemies are the game's own relations;
+    /// only one that holds a base raises bands, as for every faction.
+    /// </summary>
+    public static List<string> ModdedWarFactions(PopulationData data, IReadOnlyList<MapFaction> factions) =>
+        [.. factions.Where(f => !f.Fauna && IsModded(data, f.Key)).Select(f => f.Key)];
+
+    /// <summary>
+    /// A mod-added faction's war squads, picked from its own <c>squads</c> and <c>squad default</c> lists: no traders, no unique squads, no
+    /// slave trains, no squads that live in a building or a nest, and only squads the game would spawn for this faction. The roaming military
+    /// ones when it has any. The biggest is its invader, the smallest its patrol. Null: it has none, and its bands stay off screen.
+    /// </summary>
+    public static (string Invader, string Patrol)? WarTemplates(PopulationData data, string factionId)
+    {
+        int fi = data.FactionIndex(factionId);
+        if (fi < 0) return null;
+        var fd = data.Factions[fi];
+        var found = new List<(SquadTemplate T, int Size)>();
+        foreach (var id in fd.Squads.Concat(fd.SquadDefault).Select(l => l.Id).Distinct(StringComparer.Ordinal))
+        {
+            if (data.Db.Find(id) is not { } record || !Meitou.Data.World.ResidentHomes.IsTemplate(record)) continue;
+            var t = SquadTemplate.From(record);
+            if (t.IsTrader || t.IsUnique || t.Slaves.Count > 0 || t.Prisoners.Count > 0 || t.Building != null || t.Nest.Count > 0) continue;
+            if (data.SpawnFactionOf(t) != fi) continue;
+            int size = WarSquadSize(t);
+            if (size > 0) found.Add((t, size));
+        }
+
+        if (found.Any(c => c.T.RoamingMilitary)) found.RemoveAll(c => !c.T.RoamingMilitary);
+        if (found.Count == 0) return null;
+        var bySize = found.OrderBy(c => c.Size).ThenBy(c => c.T.Id, StringComparer.Ordinal).ToList();
+        return (bySize[^1].T.Id, bySize[0].T.Id);
+    }
+
+    /// <summary>
+    /// Whether Dustlife faction <paramref name="a"/> names <paramref name="b"/> an enemy in the loaded records: an entry of its own
+    /// relations at -90 or lower (the records write -100). A faction's default relation does not count, and neither does one the game
+    /// marks as not real.
+    /// </summary>
+    public static Func<int, int, bool> NamedEnemies(PopulationData data, int[] gameIndex) => (a, b) =>
+    {
+        if (a < 0 || b < 0 || a >= gameIndex.Length || b >= gameIndex.Length) return false;
+        int ga = gameIndex[a], gb = gameIndex[b];
+        if (ga < 0 || gb < 0 || ga >= data.Factions.Count || gb >= data.Factions.Count) return false;
+        var fa = data.Factions[ga];
+        return !fa.NotReal && !data.Factions[gb].NotReal && fa.Relations.TryGetValue(data.Factions[gb].Id, out int v) && v <= -90;
+    };
+
+    /// <summary>
+    /// The mod files of this load order with their paths on disk (for the rules file beside each). Empty when the game's folder or a
+    /// file cannot be found: then no rules file is read.
+    /// </summary>
+    static List<(string Name, string Path)> ModFiles(PopulationData data)
+    {
+        try
+        {
+            if (Meitou.Content.GameInstall.Locate() is not { } install) return [];
+            var onDisk = Meitou.Data.LoadOrder.FindMods(install);
+            return [.. data.Db.Files.Where(onDisk.ContainsKey).Select(f => (f, onDisk[f]))];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { return []; }
+    }
+
+    /// <summary>
+    /// The factions that can field fighters away from home, by key: each has, in the loaded data, a squad of its own that is no town's
+    /// resident, bar guest or default resident, lives in no building or nest, and holds no trader, unique character, slave or prisoner. A
+    /// faction whose every squad lives in its town (Mongrel: residents, guards and bar guests only) hates from behind its walls: it
+    /// neither feuds nor raids (user, 2026-12-27: "outcasts that want to lay low").
+    /// </summary>
+    public static HashSet<string> Fielders(PopulationData data)
+    {
+        var atHome = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var f in data.Factions)
+            foreach (var l in f.Residents.Concat(f.BarSquads).Concat(f.DefaultResident)) atHome.Add(l.Id);
+        foreach (var s in data.Sites)
+            foreach (var l in s.Town.Residents) atHome.Add(l.Id);
+        var type = data.Factions.SelectMany(f => f.Squads.Concat(f.SquadDefault).Concat(f.Residents)).Select(l => data.Db.Find(l.Id))
+            .FirstOrDefault(r => r != null && Meitou.Data.World.ResidentHomes.IsTemplate(r))?.Type;
+        var can = new HashSet<string>(StringComparer.Ordinal);
+        if (type == null) return can;
+        foreach (var record in data.Db.OfType(type.Value))
+        {
+            if (atHome.Contains(record.StringId) || !Meitou.Data.World.ResidentHomes.IsTemplate(record)) continue;
+            var t = SquadTemplate.From(record);
+            if (t.IsTrader || t.IsUnique || t.Slaves.Count > 0 || t.Prisoners.Count > 0 || t.Building != null || t.Nest.Count > 0 || WarSquadSize(t) <= 0) continue;
+            int fi = data.SpawnFactionOf(t);
+            if (fi >= 0 && fi < data.Factions.Count) can.Add(data.Factions[fi].Id);
+        }
+
+        return can;
+    }
+
+    /// <summary>
+    /// Marks the dead ruins (<see cref="Place.Ruin"/>): the places of a faction that holds nothing but ruins and points of interest, sends
+    /// no squad anywhere (<see cref="Fielders"/>) and is in no war: the Second Empire's libraries and armouries, the ancient labs. The big
+    /// three's own rules already keep them away; a faction a mod adds has none, and a hungry one besieged the nearest Lost Library (a
+    /// player's report, 2026-12-29: "is this supposed to be siegeable?"). A ruin where people live and ride out from is not one of them.
+    /// </summary>
+    static void MarkRuins(Core.World w, PopulationData data, IReadOnlyCollection<string> atWar)
+    {
+        var fielders = Fielders(data);
+        var type = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var s in data.Sites) type[s.InstanceId] = (int)s.Record.Type;
+        foreach (var g in w.Places.Where(p => p.OrigOwner >= 0).GroupBy(p => p.OrigOwner))
+        {
+            string key = w.Factions[g.Key].Key;
+            if (atWar.Contains(key) || fielders.Contains(key) || !g.All(p => type.GetValueOrDefault(p.Key) is 4 or 9)) continue;
+            foreach (var p in g) p.Ruin = true;
+        }
+    }
+
+    /// <summary>
+    /// Whether a named squad record can stand in for a band: a squad template with people, no unique character, slaves or prisoners.
+    /// </summary>
+    public static bool UsableSquad(PopulationData data, string id)
+    {
+        if (data.Db.Find(id) is not { } record || !Meitou.Data.World.ResidentHomes.IsTemplate(record)) return false;
+        var t = SquadTemplate.From(record);
+        return !t.IsUnique && t.Slaves.Count == 0 && t.Prisoners.Count == 0 && WarSquadSize(t) > 0;
+    }
+
+    /// <summary>A squad template's people at most: its listed members (each link's larger count, at least one) and its random ones.</summary>
+    public static int WarSquadSize(SquadTemplate t) =>
+        (t.Leader != null ? 1 : 0) + t.Squad.Concat(t.Squad2).Sum(l => Math.Max(1, Math.Max(l.V0, l.V1))) + Math.Max(t.NumRandomChars, t.NumRandomCharsMax);
+
+    /// <summary>
+    /// Whether the Swamp's order has broken: Shark stands as a version where another clan's boss has moved in (the game's own overrides, which
+    /// take when Big Grim is gone), and not the last one, where no boss is left.
+    /// </summary>
+    public static bool SwampHot(PopulationData data) =>
+        data.Sites.Any(s => s.Record.Name == "Shark" && s.Replacement is { } r && !r.Name.Contains("all ded", StringComparison.OrdinalIgnoreCase));
 
     static string Key(string nodeId) => nodeId.StartsWith("town:", StringComparison.Ordinal) ? nodeId[5..] : nodeId;
 
@@ -107,15 +305,29 @@ public static class GameSource
     }
 
     /// <summary>
-    /// Where the player's living characters stand (X/Z).
+    /// Every player clan's faction: the one player faction, plus each seat's on a Meitou that keeps a roster of players
+    /// (0.27.1 multiplayer: <c>World.Players.Seats[].Faction.Index</c>). Read by name, so the mod still loads on older releases.
     /// </summary>
-    public static IEnumerable<Vector2> PlayerPositions(Meitou.Simulation.World world, PopulationData data)
+    public static HashSet<int> PlayerFactions(object world, int player)
     {
-        int player = data.Relations.PlayerFaction;
+        HashSet<int> factions = [player];
+        if (Read(Read(world, "Players"), "Seats") is System.Collections.IEnumerable seats)
+            foreach (var seat in seats)
+                if (Read(Read(seat, "Faction"), "Index") is int index && index >= 0) factions.Add(index);
+        return factions;
+
+        static object? Read(object? from, string name) => from?.GetType().GetProperty(name)?.GetValue(from);
+    }
+
+    /// <summary>
+    /// Where the living characters of every player clan stand (X/Z), so bands come near each of them.
+    /// </summary>
+    public static IEnumerable<Vector2> PlayerPositions(Meitou.Simulation.World world, IReadOnlySet<int> factions)
+    {
         var table = world.Characters;
         for (int s = 0; s < table.HighWater; s++)
         {
-            if (!table.Next[s].Alive || table.Cold(s) is not { } c || c.Faction != player) continue;
+            if (!table.Next[s].Alive || table.Cold(s) is not { } c || !factions.Contains(c.Faction)) continue;
             var p = table.Next[s].Position;
             yield return new Vector2(p.X, p.Z);
         }

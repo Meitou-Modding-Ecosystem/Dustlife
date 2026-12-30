@@ -70,7 +70,7 @@ public sealed class WarStory
         foreach (var (k, a) in _open.ToList())
         {
             // a siege whose besiegers are all gone, with no event for it, was broken (they fell in the fight at the line)
-            if (a.SiegeStart >= 0 && !w.Bands.Any(b => b.Alive && b.Faction == a.Attacker && (b.Target == a.Place || b.Home == a.Place)))
+            if (a.SiegeStart >= 0 && !w.Bands.Any(b => b.Alive && b.Faction == a.Attacker && b.Role != BandRole.Traveller && (b.Target == a.Place || b.Home == a.Place)))
             {
                 Close(k, a, Outcome.Broken, w.Now);
                 _lines.Add($"Day {Day(w.Now)}: the siege of {a.PlaceName} by {a.AttackerName} was broken.");
@@ -112,7 +112,7 @@ public sealed class WarStory
                 return;
             case EventType.Rout when e.Key == "siege_end" && place != null && _open.TryGetValue((e.B, e.Place), out var given):
                 // only when no band of that attacker still besieges the place
-                if (w.Bands.Any(b => b.Alive && b.Faction == e.B && b.State == BandState.Siege && b.Target == e.Place)) return;
+                if (w.Besieges(e.B, e.Place)) return;
                 Close((e.B, e.Place), given, Outcome.GivenUp, e.Time);
                 _lines.Add($"Day {Day(e.Time)}: {w.Say(e)}");
                 return;

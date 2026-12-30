@@ -20,6 +20,8 @@ public sealed class TownWatch
 
     /// <summary>Switches seen and applied (a rule that never fires is a failed test).</summary>
     public long Switches { get; private set; }
+    /// <summary>Switches whose new version keeps the same holder: counted, nothing changes hands (Shark's clan versions).</summary>
+    public long SameHolder { get; private set; }
 
     /// <summary>
     /// Remembers the towns as they are, without acting (a new world, or a loaded one: its save already holds who holds what).
@@ -45,18 +47,20 @@ public sealed class TownWatch
             _seen[key] = now;
             int id = w.FindPlace(key);
             if (id < 0) continue;
-            Apply(w, w.Places[id], now, rel);
-            changed.Add(id);
+            if (Apply(w, w.Places[id], now, rel)) changed.Add(id);
         }
 
         return changed;
     }
 
-    void Apply(World w, Place p, TownVersion now, IRelations rel)
+    /// <summary>False when the new version keeps the same holder (Shark's clan versions are all held by the Swampers): the switch is
+    /// counted, and nothing changes hands, so no band is sent away and the news says nothing.</summary>
+    bool Apply(World w, Place p, TownVersion now, IRelations rel)
     {
         int from = p.Owner;
         int to = now.Faction is null ? -1 : w.FindFaction(now.Faction);
         Switches++;
+        if (to == from) { SameHolder++; return false; }
         p.Owner = to;
         foreach (var b in w.Bands)
         {
@@ -71,5 +75,6 @@ public sealed class TownWatch
         if (to >= 0) w.Emit(EventType.Capture, to, from, p.Id, p.Pos, 3, "town_changed", p.Name, w.Factions[to].Name, fromName);
         else w.Emit(EventType.Lost, -1, from, p.Id, p.Pos, 3, "town_emptied", p.Name, fromName);
         _ = rel;
+        return true;
     }
 }
