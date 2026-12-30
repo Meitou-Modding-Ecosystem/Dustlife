@@ -11,9 +11,15 @@ namespace Dustlife.Game;
 /// </summary>
 public sealed class SupplyLinesLink(Func<Type?>? find = null) : IEconomySource
 {
+    const long RetryCooldownMs = 10_000;
     readonly Func<Type?> _find = find ?? FindApi;
-    PropertyInfo? _active, _enabled;
-    MethodInfo? _stock, _tryConsume, _foodDays;
+    readonly bool _throttle = find == null;
+    readonly Dictionary<string, string> _nodeIds = new(StringComparer.Ordinal);
+    Func<bool>? _active, _enabled;
+    Func<string, string, double>? _stock;
+    Func<string, string, double, string, bool>? _tryConsume;
+    Func<string, double>? _foodDays;
+    long _nextTryMs;
     bool _bound;
 
     public bool Bound => _bound;
@@ -26,18 +32,31 @@ public sealed class SupplyLinesLink(Func<Type?>? find = null) : IEconomySource
     bool Bind()
     {
         if (_bound) return true;
+        if (_throttle)
+        {
+            long now = Environment.TickCount64;
+            if (now < _nextTryMs) return false;
+            _nextTryMs = now + RetryCooldownMs;
+        }
         Type? t;
         try { t = _find(); }
         catch (Exception) { return false; }
         if (t == null) return false;
         if (t.GetField("Version", BindingFlags.Public | BindingFlags.Static)?.GetValue(null) is not int v || v < 1) return false;
-        _active = t.GetProperty("Active", BindingFlags.Public | BindingFlags.Static);
-        _enabled = t.GetProperty("Enabled", BindingFlags.Public | BindingFlags.Static);   // 0.12.0; older ones only say Active
-        _stock = t.GetMethod("Stock", BindingFlags.Public | BindingFlags.Static, [typeof(string), typeof(string)]);
-        _tryConsume = t.GetMethod("TryConsume", BindingFlags.Public | BindingFlags.Static, [typeof(string), typeof(string), typeof(double), typeof(string)]);
-        _foodDays = t.GetMethod("FoodDays", BindingFlags.Public | BindingFlags.Static, [typeof(string)]);   // EconomyApi 8 (0.16.0); null on older ones
+        _active = t.GetProperty("Active", BindingFlags.Public | BindingFlags.Static)?.GetMethod?.CreateDelegate<Func<bool>>();
+        _enabled = t.GetProperty("Enabled", BindingFlags.Public | BindingFlags.Static)?.GetMethod?.CreateDelegate<Func<bool>>();   // 0.12.0; older ones only say Active
+        _stock = t.GetMethod("Stock", BindingFlags.Public | BindingFlags.Static, [typeof(string), typeof(string)])?.CreateDelegate<Func<string, string, double>>();
+        _tryConsume = t.GetMethod("TryConsume", BindingFlags.Public | BindingFlags.Static, [typeof(string), typeof(string), typeof(double), typeof(string)])?.CreateDelegate<Func<string, string, double, string, bool>>();
+        _foodDays = t.GetMethod("FoodDays", BindingFlags.Public | BindingFlags.Static, [typeof(string)])?.CreateDelegate<Func<string, double>>();   // EconomyApi 8 (0.16.0); null on older ones
         _bound = _active != null && _stock != null && _tryConsume != null;
         return _bound;
+    }
+
+    string CachedNodeId(string key)
+    {
+        if (!_nodeIds.TryGetValue(key, out var id))
+            _nodeIds[key] = id = NodeId(key);
+        return id;
     }
 
     public bool Active
@@ -45,7 +64,7 @@ public sealed class SupplyLinesLink(Func<Type?>? find = null) : IEconomySource
         get
         {
             if (!Bind()) return false;
-            try { return _active!.GetValue(null) is true; }
+            try { return _active!(); }
             catch (Exception) { Failed++; return false; }
         }
     }
@@ -57,7 +76,7 @@ public sealed class SupplyLinesLink(Func<Type?>? find = null) : IEconomySource
         {
             if (!Active) return false;
             if (_enabled == null) return true;
-            try { return _enabled.GetValue(null) is true; }
+            try { return _enabled(); }
             catch (Exception) { Failed++; return false; }
         }
     }
@@ -79,7 +98,8 @@ public sealed class SupplyLinesLink(Func<Type?>? find = null) : IEconomySource
         try
         {
             Calls++;
-            double got = _stock!.Invoke(null, [NodeId(node), good]) is double d && double.IsFinite(d) ? d : 0;
+            double got = _stock!(CachedNodeId(node), good);
+            if (!double.IsFinite(got)) got = 0;
             if (got > 0) Stocked++;
             return got;
         }
@@ -94,7 +114,8 @@ public sealed class SupplyLinesLink(Func<Type?>? find = null) : IEconomySource
         if (!Bind() || _foodDays == null) return -1;
         try
         {
-            double got = _foodDays.Invoke(null, [NodeId(node)]) is double d && double.IsFinite(d) ? d : -1;
+            double got = _foodDays(CachedNodeId(node));
+            if (!double.IsFinite(got)) got = -1;
             if (got >= 0) FoodAnswers++;
             return got;
         }
@@ -107,7 +128,7 @@ public sealed class SupplyLinesLink(Func<Type?>? find = null) : IEconomySource
         try
         {
             Calls++;
-            bool ok = _tryConsume!.Invoke(null, [NodeId(node), good, amount, reason]) is true;
+            bool ok = _tryConsume!(CachedNodeId(node), good, amount, reason);
             if (ok) Consumed++;
             return ok;
         }
