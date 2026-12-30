@@ -192,7 +192,9 @@ public sealed class WarfareTests
 
         Hours(s, 36);
 
-        Assert.Contains(s.W.Events, e => e.Key == "siege_end");
+        // the war sent five more bands meanwhile: the siege goes on, so its end is not told yet
+        Assert.True(s.W.Besieges(s.Sk, stack));
+        Assert.DoesNotContain(s.W.Events, e => e.Key is "siege_end" or "siege_broken");
         Assert.Equal(squin, band.Target);
         Assert.Equal(s.Hn, s.W.Places[stack].Owner);
         Assert.True(s.War.Fired.SiegesGivenUp > 0);
