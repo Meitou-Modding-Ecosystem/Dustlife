@@ -1614,11 +1614,51 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
     /// besieged undefended for <see cref="WarfareConfig.HomeGuardHours"/>; then it falls to nobody. Otherwise the faction with the most
     /// bands settled there takes it (the lowest index wins a tie), and its most renowned captain there gets the credit.
     /// </summary>
+    readonly HashSet<int> _besiegedBuf = [];
+    readonly Dictionary<int, int> _settledBuf = [];
+    readonly List<Band> _settledBandsBuf = [];
+    readonly List<Band> _hereBuf = [];
+    static readonly Comparison<Band> ByPosX = (a, b) => a.Pos.X.CompareTo(b.Pos.X);
+
+    void CollectSettled(System.Numerics.Vector2 pos, float radius, float radiusSq)
+    {
+        _hereBuf.Clear();
+        int n = _settledBandsBuf.Count;
+        if (n == 0) return;
+        float minX = pos.X - radius, maxX = pos.X + radius;
+        int lo = 0, hi = n;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >> 1;
+            if (_settledBandsBuf[mid].Pos.X < minX) lo = mid + 1;
+            else hi = mid;
+        }
+        for (int i = lo; i < n; i++)
+        {
+            var b = _settledBandsBuf[i];
+            if (b.Pos.X > maxX) break;
+            if (System.Numerics.Vector2.DistanceSquared(b.Pos, pos) < radiusSq) _hereBuf.Add(b);
+        }
+    }
+
     public void PostTick(World w, float dt, IRelations rel)
     {
         Sync(w);
-        var besieged = new HashSet<int>(w.Bands.Where(b => b.Alive && b.State == BandState.Siege && b.Target >= 0).Select(b => b.Target));
-        var settled = new Dictionary<int, int>();
+        _besiegedBuf.Clear();
+        _settledBandsBuf.Clear();
+        var bands = w.Bands;
+        for (int i = 0; i < bands.Count; i++)
+        {
+            var b = bands[i];
+            if (!b.Alive) continue;
+            if (b.State == BandState.Siege && b.Target >= 0) _besiegedBuf.Add(b.Target);
+            else if (b.State == BandState.Settled && !w.Factions[b.Faction].Fauna) _settledBandsBuf.Add(b);
+        }
+        if (_settledBandsBuf.Count > 1) _settledBandsBuf.Sort(ByPosX);
+        float radius = w.Cfg.PlaceRadius;
+        float radiusSq = radius * radius;
+        var besieged = _besiegedBuf;
+        var settled = _settledBuf;
         foreach (var p in w.Places)
         {
             if (p.Kind == PlaceKind.Lair || p.PlayerOwned || !InScope(w, p.Id)) continue;
@@ -1629,8 +1669,13 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
             if (Cfg.Sieges && Cfg.SiegeSupply) SupplyClock(w, p, s, rel);
             if (s.LiveHold) { Fired.LiveHeld++; continue; }                                      // the fight in the game decides, not this rule
             settled.Clear();
-            var here = w.Bands.Where(b => b.Alive && !w.Factions[b.Faction].Fauna && w.Settled(b, p.Id)).ToList();
-            foreach (var b in here) settled[b.Faction] = settled.GetValueOrDefault(b.Faction) + 1;
+            CollectSettled(p.Pos, radius, radiusSq);
+            var here = _hereBuf;
+            for (int i = 0; i < here.Count; i++)
+            {
+                int f = here[i].Faction;
+                settled[f] = settled.GetValueOrDefault(f) + 1;
+            }
             int o = p.Owner;
             if (o >= 0 && settled.GetValueOrDefault(o) > 0) { s.SiegeSince = -1; continue; }     // the holder keeps it
 
@@ -1675,7 +1720,14 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
             }
             w.Factions[cand].Captures++;
             Fired.Captures++;
-            var credit = here.Where(b => b.Faction == cand).OrderByDescending(b => b.Leader.Renown).ThenBy(b => b.Id).FirstOrDefault();
+            Band? credit = null;
+            for (int i = 0; i < here.Count; i++)
+            {
+                var b = here[i];
+                if (b.Faction != cand) continue;
+                if (credit == null || b.Leader.Renown > credit.Leader.Renown || (b.Leader.Renown == credit.Leader.Renown && b.Id < credit.Id))
+                    credit = b;
+            }
             if (credit != null && credit.Leader.Captures < 100000) credit.Leader.Captures++;
             int imp = p.Kind == PlaceKind.Base ? 3 : p.Kind == PlaceKind.Resource ? 2 : 1;
             string took = "took", hold = "hold";

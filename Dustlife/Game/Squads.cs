@@ -251,13 +251,21 @@ public sealed class Squads(SquadConfig cfg)
             if (!shared.Claim(band)) return;
     }
 
+    readonly List<(int Band, int Squad)> _leavingDone = [];
+
     /// <summary>Gives back the shared squads of squads let go that are gone or out of sight.</summary>
     void ReleaseLeft(ISquadHost host)
     {
-        foreach (var (band, squad) in _leaving.ToList())
+        if (_leaving.Count == 0) return;
+        _leavingDone.Clear();
+        foreach (var (band, squad) in _leaving)
         {
             if (host.Look(squad) is { Dead: false } && host.Loaded(squad)) continue;
-
+            _leavingDone.Add((band, squad));
+        }
+        for (int i = 0; i < _leavingDone.Count; i++)
+        {
+            var (band, _) = _leavingDone[i];
             _leaving.Remove(band);
             Shared?.Release(band);
         }
@@ -598,6 +606,9 @@ public sealed class Squads(SquadConfig cfg)
     {
         _squadOf.Remove(b.Id);
         _camps.Remove(b.Id);
+        _goalOf.Remove(b.Id);
+        _farFor.Remove(b.Id);
+        _bands.Remove(b.Id);
         _released.Remove(b.Id);
         _walked.Remove(b.Id);
         _arrived.Remove(b.Id);
