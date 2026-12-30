@@ -15,11 +15,15 @@ public sealed class TownImpactTests
         public readonly Dictionary<int, List<BuildingInfo>> Buildings = [];
         public readonly List<(string Key, float Amount, int Attacker)> Damaged = [];
         public readonly List<(string Key, bool Destroyed)> RuinCalls = [];
+        public int BuildingsOfCalls;
 
         public bool IsRegistered(int site) => Registered.Contains(site);
 
-        public IReadOnlyList<BuildingInfo> BuildingsOf(int site) =>
-            Buildings.TryGetValue(site, out var list) ? list : [];
+        public IReadOnlyList<BuildingInfo> BuildingsOf(int site)
+        {
+            BuildingsOfCalls++;
+            return Buildings.TryGetValue(site, out var list) ? list : [];
+        }
 
         public bool DamageBuilding(string buildingKey, float amount, int attackerGameFaction)
         {
@@ -212,6 +216,41 @@ public sealed class TownImpactTests
         loaded.Hash(ref h2);
         Assert.Equal(h1.Value, h2.Value);
         Assert.Equal(impact.Wear["town_stack"].PendingRuins, loaded.Wear["town_stack"].PendingRuins);
+    }
+
+    [Fact]
+    public void Idle_loaded_town_does_not_query_buildings_every_step()
+    {
+        var (w, stack, _, _) = MakeWorld();
+        var host = new FakeImpactHost();
+        host.Registered.Add(10);
+        host.Buildings[10] = [new("b_house", IsGate: false, IsWall: false, IsShop: false, IsBar: false, Destroyed: false, Condition: 1f, CanRuin: true)];
+
+        var impact = new TownImpact(new TownImpactConfig { RestoreIntervalHours = 72, PeaceQuietHours = 0 });
+        var siteOf = new Dictionary<int, int> { [stack] = 10 };
+        var rel = new AlwaysPeaceful();
+
+        // Peaceful town accumulates PeaceHours (so _wear contains it), but has no pending ruins, damage or restores.
+        impact.Step(w, [], host, siteOf, [100], damageEnabled: true, restoreEnabled: true);
+        w.Advance(10, rel);
+        for (int i = 0; i < 20; i++)
+            impact.Step(w, [], host, siteOf, [100], damageEnabled: true, restoreEnabled: true);
+
+        Assert.True(impact.Wear.ContainsKey("town_stack"));
+        Assert.Equal(0, host.BuildingsOfCalls);
+    }
+
+    [Fact]
+    public void World_StepDue_matches_Advance()
+    {
+        var (w, _, _, _) = MakeWorld();
+        var rel = new AlwaysPeaceful();
+        Assert.False(w.StepDue(1.0)); // unprimed clock: Advance only sets LastTick
+        Assert.Equal(0, w.Advance(1.0, rel));
+        Assert.False(w.StepDue(1.05));
+        Assert.True(w.StepDue(1.0 + w.Cfg.TickHours));
+        Assert.True(w.Advance(1.0 + w.Cfg.TickHours, rel) > 0);
+        Assert.False(w.StepDue(1.0 + w.Cfg.TickHours));
     }
 
     sealed class AlwaysPeaceful : IRelations

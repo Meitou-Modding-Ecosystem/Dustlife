@@ -4,11 +4,11 @@ using System.Numerics;
 namespace Dustlife.Game;
 
 /// <summary><see cref="ILiveSiegeHost"/> on Meitou's character table: alive, not down, near the town. Serial phases only.</summary>
-public sealed class EngineLiveSiege(Meitou.Simulation.World world, int[] gameFaction, Func<IReadOnlySet<int>> playerFactions) : ILiveSiegeHost
+public sealed class EngineLiveSiege(Meitou.Simulation.World world, IReadOnlyList<int> gameFaction, Func<IReadOnlySet<int>> playerFactions) : ILiveSiegeHost
 {
     public int Standing(int faction, Vector2 at, float radius)
     {
-        int game = faction >= 0 && faction < gameFaction.Length ? gameFaction[faction] : -1;
+        int game = faction >= 0 && faction < gameFaction.Count ? gameFaction[faction] : -1;
         if (game < 0 || playerFactions().Contains(game)) return 0;
         var table = world.Characters;
         int n = 0;

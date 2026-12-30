@@ -167,7 +167,7 @@ public sealed class TownOverrides
         ITownOverrideHost host,
         IReadOnlyDictionary<int, int> siteOfPlace,
         IReadOnlyDictionary<int, int> placeOfSite,
-        int[] gameFaction)
+        IReadOnlyList<int> gameFaction)
     {
         bool ours = site == _applyingSite;
         if (!ours) ExternalSwitches++;
@@ -191,10 +191,10 @@ public sealed class TownOverrides
         return ours;
     }
 
-    static int FindDustlifeFaction(int[] gameFaction, int gameFac)
+    static int FindDustlifeFaction(IReadOnlyList<int> gameFaction, int gameFac)
     {
         if (gameFac < 0) return -1;
-        for (int i = 0; i < gameFaction.Length; i++)
+        for (int i = 0; i < gameFaction.Count; i++)
             if (gameFaction[i] == gameFac) return i;
         return -1;
     }

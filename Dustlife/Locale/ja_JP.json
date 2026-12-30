@@ -187,5 +187,7 @@
   "{1} could not break into your town {2} and went home.": "{1}はあなたの町{2}に押し入れず、帰っていった。",
   "{1} have beaten the defenders of your town {2} and are sacking it.": "{1}があなたの町{2}の守備隊を破り、略奪している。",
   "{1} have left your town {2}.": "{1}はあなたの町{2}を去った。",
-  "They carried off {1} units from its stores.": "備蓄から{1}個が持ち去られた。"
+  "They carried off {1} units from its stores.": "備蓄から{1}個が持ち去られた。",
+  "Occupying guards in taken towns": "占領された町の駐留衛兵",
+  "When a faction conquers a town that has no override for it (or while off-screen town takeovers are off), the old owner's guards are held back and the winner posts real occupying squads there while you are near. If the old owner retakes the town, its own guards return.": "勢力が専用の町オーバーライドを持たない町を制圧した場合（または画面外の町乗っ取りがオフの場合）、元の領主の衛兵は控えられ、プレイヤーが近くにいる間は勝者が実際の駐留部隊を配置します。元の領主が町を奪還すると衛兵は戻ります。"
 }

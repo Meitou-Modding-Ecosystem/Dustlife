@@ -61,6 +61,7 @@ public sealed partial class Warfare
     /// <summary>The known plans that ended since the last call.</summary>
     public List<WarPlanEnd> TakePlanEnds()
     {
+        if (_planEnds.Count == 0) return [];
         var ends = _planEnds.ToList();
         _planEnds.Clear();
         return ends;

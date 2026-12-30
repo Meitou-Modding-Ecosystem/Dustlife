@@ -187,5 +187,7 @@
   "{1} could not break into your town {2} and went home.": "{1} konnten nicht in deine Stadt {2} eindringen und sind heimgezogen.",
   "{1} have beaten the defenders of your town {2} and are sacking it.": "{1} haben die Verteidiger deiner Stadt {2} geschlagen und plündern sie.",
   "{1} have left your town {2}.": "{1} haben deine Stadt {2} verlassen.",
-  "They carried off {1} units from its stores.": "Sie haben {1} Einheiten aus den Vorräten mitgenommen."
+  "They carried off {1} units from its stores.": "Sie haben {1} Einheiten aus den Vorräten mitgenommen.",
+  "Occupying guards in taken towns": "Besatzungswachen in eroberten Städten",
+  "When a faction conquers a town that has no override for it (or while off-screen town takeovers are off), the old owner's guards are held back and the winner posts real occupying squads there while you are near. If the old owner retakes the town, its own guards return.": "Wenn eine Fraktion eine Stadt erobert, für die sie keine Überschreibung hat (oder wenn Stadtübernahmen außerhalb des Bildschirms aus sind), werden die Wachen des alten Besitzers zurückgehalten und der Sieger stellt dort echte Besatzungstrupps auf, solange du in der Nähe bist. Erobert der alte Besitzer die Stadt zurück, kehren seine Wachen zurück."
 }

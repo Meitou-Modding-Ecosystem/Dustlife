@@ -1,5 +1,7 @@
 // Dustlife (A-Life for Kenshi) for Meitou. Author: PZA. Licence: GPLv3 or later.
+using System.Collections.Concurrent;
 using System.Numerics;
+using System.Reflection;
 using Dustlife.Core;
 using Dustlife.Game.Vendor;
 using Dustlife.Modules;
@@ -113,7 +115,8 @@ public static class GameSource
     /// <summary>
     /// A mod-added faction's war squads, picked from its own <c>squads</c> and <c>squad default</c> lists: no traders, no unique squads, no
     /// slave trains, no squads that live in a building or a nest, and only squads the game would spawn for this faction. The roaming military
-    /// ones when it has any. The biggest is its invader, the smallest its patrol. Null: it has none, and its bands stay off screen.
+    /// ones when it has any. The biggest is its invader, the smallest its patrol. A faction whose own lists give none is looked for in
+    /// the rest of the data (<see cref="SquadsElsewhere"/>). Null: it has none, and its bands stay off screen.
     /// </summary>
     public static (string Invader, string Patrol)? WarTemplates(PopulationData data, string factionId)
     {
@@ -131,10 +134,46 @@ public static class GameSource
             if (size > 0) found.Add((t, size));
         }
 
+        if (found.Count == 0) found = SquadsElsewhere(data, fi);
         if (found.Any(c => c.T.RoamingMilitary)) found.RemoveAll(c => !c.T.RoamingMilitary);
         if (found.Count == 0) return null;
         var bySize = found.OrderBy(c => c.Size).ThenBy(c => c.T.Id, StringComparer.Ordinal).ToList();
-        return (bySize[^1].T.Id, bySize[0].T.Id);
+        // the biggest is the invader, but not a horde when the faction has a smaller squad too (one squad near the player, not forty people)
+        var invader = bySize.LastOrDefault(c => c.Size <= MaxInvaderSize, bySize[0]);
+        return (invader.T.Id, bySize[0].T.Id);
+    }
+
+    /// <summary>A squad bigger than this is passed over as a faction's invader when it has a smaller one.</summary>
+    public const int MaxInvaderSize = 30;
+
+    /// <summary>
+    /// For a faction whose own <c>squads</c> lists name no war squad (some mods spawn their factions' squads only through other lists):
+    /// every squad record the game would spawn for it, with the same limits and three more, since nothing vouches for these: at least two
+    /// people, no shop or caravan goods, and no town's resident, bar guest or default resident. Squads tied to no world state come first;
+    /// only when there is none are the gated ones taken.
+    /// </summary>
+    static List<(SquadTemplate T, int Size)> SquadsElsewhere(PopulationData data, int fi)
+    {
+        var atHome = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var f in data.Factions)
+            foreach (var l in f.Residents.Concat(f.BarSquads).Concat(f.DefaultResident)) atHome.Add(l.Id);
+        foreach (var s in data.Sites)
+            foreach (var l in s.Town.Residents) atHome.Add(l.Id);
+        var type = data.Factions.SelectMany(f => f.Squads.Concat(f.SquadDefault).Concat(f.Residents)).Select(l => data.Db.Find(l.Id))
+            .FirstOrDefault(r => r != null && Meitou.Data.World.ResidentHomes.IsTemplate(r))?.Type;
+        List<(SquadTemplate T, int Size)> free = [], gated = [];
+        if (type == null) return free;
+        foreach (var record in data.Db.OfType(type.Value))
+        {
+            if (atHome.Contains(record.StringId) || !Meitou.Data.World.ResidentHomes.IsTemplate(record)) continue;
+            var t = SquadTemplate.From(record);
+            if (t.IsTrader || t.IsUnique || t.Slaves.Count > 0 || t.Prisoners.Count > 0 || t.Building != null || t.Nest.Count > 0 || t.Vendors.Count > 0) continue;
+            if (data.SpawnFactionOf(t) != fi) continue;
+            int size = WarSquadSize(t);
+            if (size >= 2) (t.WorldState.Count == 0 ? free : gated).Add((t, size));
+        }
+
+        return free.Count > 0 ? free : gated;
     }
 
     /// <summary>
@@ -243,18 +282,22 @@ public static class GameSource
     /// Who holds a town: its current version's faction; for a nest, which names none in the data, the faction of the squads that live there
     /// (its first resident squad's spawn faction, as the game spawns them: Wildlife when it names none).
     /// </summary>
-    public static string? HolderOf(PopulationData data, TownSite s)
+    public static string? HolderOf(PopulationData data, TownSite s, Dictionary<string, string?>? nestCache = null)
     {
         if (s.Town.Faction is { } f) return f;
         if (!IsNest(s)) return null;
+        string townId = s.Town.Id;
+        if (nestCache != null && nestCache.TryGetValue(townId, out var cached)) return cached;
+        string? found = null;
         foreach (var link in s.Town.Residents)
         {
             if (data.Db.Find(link.Id) is not { } record) continue;
             int fi = data.SpawnFactionOf(SquadTemplate.From(record));
-            if (fi >= 0 && fi < data.Factions.Count) return data.Factions[fi].Id;
+            if (fi >= 0 && fi < data.Factions.Count) { found = data.Factions[fi].Id; break; }
         }
 
-        return null;
+        if (nestCache != null) nestCache[townId] = found;
+        return found;
     }
 
     /// <summary>
@@ -290,8 +333,8 @@ public static class GameSource
     /// <summary>
     /// What each placed town is now: its override version and its holder.
     /// </summary>
-    public static IEnumerable<(string Key, TownVersion Now)> Versions(PopulationData data) =>
-        data.Sites.Where(s => s.InstanceId.Length > 0).Select(s => (s.InstanceId, new TownVersion(s.Replacement?.Id ?? "", HolderOf(data, s))));
+    public static IEnumerable<(string Key, TownVersion Now)> Versions(PopulationData data, Dictionary<string, string?>? nestCache = null) =>
+        data.Sites.Where(s => s.InstanceId.Length > 0).Select(s => (s.InstanceId, new TownVersion(s.Replacement?.Id ?? "", HolderOf(data, s, nestCache))));
 
     /// <summary>
     /// The game's site index of each Dustlife place (by placement id).
@@ -303,6 +346,8 @@ public static class GameSource
             if (s.InstanceId.Length > 0 && w.FindPlace(s.InstanceId) is >= 0 and var id) map[id] = s.Index;
         return map;
     }
+
+    static readonly ConcurrentDictionary<(Type Type, string Name), PropertyInfo?> PropCache = new();
 
     /// <summary>
     /// Every player clan's faction: the one player faction, plus each seat's on a Meitou that keeps a roster of players
@@ -316,7 +361,8 @@ public static class GameSource
                 if (Read(Read(seat, "Faction"), "Index") is int index && index >= 0) factions.Add(index);
         return factions;
 
-        static object? Read(object? from, string name) => from?.GetType().GetProperty(name)?.GetValue(from);
+        static object? Read(object? from, string name) =>
+            from is null ? null : PropCache.GetOrAdd((from.GetType(), name), static k => k.Type.GetProperty(k.Name))?.GetValue(from);
     }
 
     /// <summary>

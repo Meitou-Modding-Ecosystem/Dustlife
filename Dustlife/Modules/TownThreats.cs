@@ -147,7 +147,7 @@ public sealed class TownThreats(TownThreatsConfig cfg) : IModule, ISavedModule
         {
             var fac = w.Factions[f];
             if (fac.Fauna || !fac.Enabled || !rel.HostileToPlayer(f) || !Cfg.Attackers.TryGetValue(fac.Key, out var force)) continue;
-            string why = fac.Slaver ? "slaves" : stock > 0 ? "plunder" : "";
+            string why = stock > 0 ? "plunder" : "";
             if (why.Length == 0) continue;                                   // an enemy with nothing to gain stays home
             foreach (var o in w.Places)
             {

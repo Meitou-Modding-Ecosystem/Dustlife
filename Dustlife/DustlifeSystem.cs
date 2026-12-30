@@ -29,6 +29,8 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
     EngineBlockade? _blockadeHost;
     LiveSiege? _live;
     EngineLiveSiege? _liveHost;
+    Occupation? _occupation;
+    EngineOccupation? _occupationHost;
     bool _toldNoTakeover;
     readonly FiefdomLink _fief = new();
     readonly Dictionary<int, FiefTown> _fiefTowns = [];
@@ -72,6 +74,8 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
     long _newsSeq;
     byte[]? _pendingSave;
     bool _failed;
+    bool _townDirty, _impactDirty = true, _overrideUnloadDirty, _playerSampled;
+    readonly Dictionary<string, string?> _nestHolders = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The war, once built (null before the first tick or world ready).
@@ -87,9 +91,19 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
             _overrides.ReapplyHolds(_war, _overrideHost, _siteOfPlace);
     }
 
-    public void TownLoaded(Meitou.Simulation.World world, in TownSiteNotice notice) => _impact.OnTownLoaded(notice.Site);
+    public void TownLoaded(Meitou.Simulation.World world, in TownSiteNotice notice)
+    {
+        _impact.OnTownLoaded(notice.Site);
+        _impactDirty = true;
+        if (_occupation != null && _occupationHost != null && _war != null && _rel != null && _placeOfSite != null)
+            _occupation.OnSiteLoaded(_war, _occupationHost, notice.Site, _placeOfSite, _rel.GameIndex);
+    }
 
-    public void TownUnloading(Meitou.Simulation.World world, in TownSiteNotice notice) => _impact.OnTownUnloading(notice.Site);
+    public void TownUnloading(Meitou.Simulation.World world, in TownSiteNotice notice)
+    {
+        _impact.OnTownUnloading(notice.Site);
+        _overrideUnloadDirty = true;
+    }
 
     public void BuildingDamaged(Meitou.Simulation.World world, in TownBuildingDamage damage) => _impact.OnExternalDamage();
 
@@ -99,7 +113,8 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
     {
         if (_war == null || _rel == null || _overrideHost == null || _siteOfPlace == null || _placeOfSite == null) return;
         bool ours = _overrides.OnTownSwitched(_war, change.Site, change.Homeless, _overrideHost, _siteOfPlace, _placeOfSite, _rel.GameIndex);
-        if (ours) _watch.Prime(GameSource.Versions(data));
+        if (ours) _watch.Prime(GameSource.Versions(data, _nestHolders));
+        else _townDirty = true;
     }
 
     public void PlatoonChanged(Meitou.Simulation.World world, in PlatoonNotice notice)
@@ -138,19 +153,31 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
         if (_war == null) Start(world);
         if (_war == null || _rel == null) return;
 
-        var towns = GameSource.Versions(data).ToList();
-        _watch.Poll(_war, towns, _rel);
-        _war.PlayerPos.Clear();
-        var clans = GameSource.PlayerFactions(world, data.Relations.PlayerFaction);
-        _clanSet = clans;
-        if (clans.Count != _clans)
+        bool steerDue = world.Tick - _lastSteer is >= SteerTicks or < 0;
+        bool stepDue = _war.StepDue(world.GameHours);
+        bool pollTowns = steerDue || stepDue || _townDirty;
+        if (pollTowns)
         {
-            if (clans.Count > 1 || _clans > 1) log($"multiplayer: war bands now come near {clans.Count} player clans");
-            _clans = clans.Count;
+            _townDirty = false;
+            _watch.Poll(_war, GameSource.Versions(data, _nestHolders), _rel, RegisterMidGameFaction);
+            if (SwampState.Of(_war) is { } swamp && swamp.Set(_war, GameSource.SwampHot(data)))
+                log(swamp.Hot ? "the Swamp: Shark has a new boss, and the clans go to war over the turf" : "the Swamp: no boss is left in Shark, and the clans' war ends");
         }
-        _war.PlayerPos.AddRange(GameSource.PlayerPositions(world, clans));
-        if (SwampState.Of(_war) is { } swamp && swamp.Set(_war, GameSource.SwampHot(data)))
-            log(swamp.Hot ? "the Swamp: Shark has a new boss, and the clans go to war over the turf" : "the Swamp: no boss is left in Shark, and the clans' war ends");
+
+        if (pollTowns || !_playerSampled)
+        {
+            _playerSampled = true;
+            var clans = GameSource.PlayerFactions(world, data.Relations.PlayerFaction);
+            _clanSet = clans;
+            if (clans.Count != _clans)
+            {
+                if (clans.Count > 1 || _clans > 1) log($"multiplayer: war bands now come near {clans.Count} player clans");
+                _clans = clans.Count;
+            }
+            _war.PlayerPos.Clear();
+            _war.PlayerPos.AddRange(GameSource.PlayerPositions(world, clans));
+        }
+
         FiefdomSync(world);
         int steps = _war.Advance(world.GameHours, _rel);
         if (steps > 0) ThreatNotices(world);
@@ -165,9 +192,11 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
                 _campSites.Sync(_war, _squads, _campHost);
                 if (could && _campSites.Unsupported) log($"camp furniture: this Meitou cannot put it up ({_campHost.LastError}); siege camps stay squads only");
             }
+            if (_occupation != null && _occupationHost != null && _siteOfPlace != null)
+                _occupation.Sync(_war, _occupationHost, _siteOfPlace, _rel.GameIndex, OccupationTemplate, _war.PlayerPos);
         }
 
-        if (_squads != null && _host != null && world.Tick - _lastSteer is >= SteerTicks or < 0)
+        if (_squads != null && _host != null && steerDue)
         {
             _lastSteer = world.Tick;
             _squads.Steer(_war, _host);
@@ -193,19 +222,30 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
                 foreach (int id in _live.JustBegan) Notice(world, ModText.Format("The assault on {1} has begun: the besiegers are going in.", _war.Places[id].Name));
                 foreach (int id in _live.JustWon) Notice(world, ModText.Format("The besiegers have beaten the defenders of {1}.", _war.Places[id].Name));
             }
+            if (_occupation != null && _occupationHost != null) _occupation.Steer(_war, _occupationHost);
+        }
+        else if (steerDue)
+        {
+            _lastSteer = world.Tick;
         }
 
         var fresh = DrainFreshEvents();
         if (settings.NewsOnScreen) ScreenNews(world, fresh);
         if (settings.NewsOnScreen) SiegeNotices(world, fresh);
-        if ((settings.TownDamage || settings.TownRestoration) && _impactHost != null && _siteOfPlace != null)
+        if ((settings.TownDamage || settings.TownRestoration) && _impactHost != null && _siteOfPlace != null && (steps > 0 || fresh.Count > 0 || _impactDirty))
+        {
+            _impactDirty = false;
             _impact.Step(_war, fresh, _impactHost, _siteOfPlace, _rel.GameIndex, settings.TownDamage, settings.TownRestoration, _supply.Running);
-        if (settings.TownTakeovers && _overrideHost != null && _siteOfPlace != null)
+        }
+        if (settings.TownTakeovers && _overrideHost != null && _siteOfPlace != null && (fresh.Count > 0 || _overrideUnloadDirty || (steerDue && _overrides.Pending.Count > 0)))
+        {
+            _overrideUnloadDirty = false;
             _overrides.Step(_war, fresh, _overrideHost, _siteOfPlace, log);
+        }
 
         if (steps > 0 && settings.OutlawStrikes && _outlaws.Step(_war, _war.Now) is { } struck) log(struck);
         if (steps > 0) DustlifeView.Publish(DustlifeView.Capture(_war));
-        StepPlans(world, clans, fresh);
+        StepPlans(world, _clanSet, fresh);
         Links(world.GameHours);
         _chronicle.Sync(_war);
         News(fresh);
@@ -301,6 +341,7 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
         if (_campSites != null) log($"day {day}: {_campSites.Report()}");
         if (_blockade != null) log($"day {day}: {_blockade.Report()}");
         if (_live != null) log($"day {day}: {_live.Report()}");
+        if (_occupation != null) log($"day {day}: {_occupation.Report()}");
         if (Modules.TownThreats.Of(_war!) is { } tw) log($"day {day}: {tw.Report()}; {_fief.Report()}");
         if (_rivalry != null) log($"day {day}: {_rivalry.Summary(hours)}");
         else if (settings.RivalryLimits) log($"day {day}: Rivalry Core: {(rivalry == null ? "not loaded" : "linked once real squads start")} (Dustlife's own squad cap only)");
@@ -381,7 +422,12 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
                 log($"a new war: {_war.Factions.Count} factions, {_war.Places.Count} places, {_war.Roads?.All.Count ?? 0} roads, {_war.Bands.Count} bands");
             }
 
-            _watch.Prime(GameSource.Versions(data));
+            _nestHolders.Clear();
+            _townDirty = false;
+            _impactDirty = true;
+            _overrideUnloadDirty = false;
+            _playerSampled = false;
+            _watch.Prime(GameSource.Versions(data, _nestHolders));
             if (settings.SupplyLinesEconomy && Economy.Of(_war) is { } eco)
             {
                 eco.External = _supply;
@@ -404,6 +450,8 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
             _blockadeHost = null;
             _live = null;
             _liveHost = null;
+            _occupation = null;
+            _occupationHost = null;
             _toldNoTakeover = false;
             _fief.Reset();
             _fiefTowns.Clear();
@@ -489,6 +537,11 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
 
                 if (settings.SiegeCamps && settings.LiveAssaults) _live = new LiveSiege();
                 if (_live != null || settings.FiefdomWar) _liveHost = new EngineLiveSiege(world, _rel.GameIndex, () => _clanSet);
+                if (settings.OccupyingGuards)
+                {
+                    _occupation = new Occupation();
+                    _occupationHost = new EngineOccupation(world, data, population, _host, _rel.GameIndex);
+                }
                 // the bands that march on a player's town are their faction's real squads near it, and camp outside it
                 if (Modules.TownThreats.Of(_war) is { } townWar)
                 {
@@ -501,7 +554,22 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
                     log($"War Orchestration: {_squads.OverShared} war bands from the save are over the squads all mods share: they stay, and no new one comes near you before there is room");
                 var rel = _rel;
                 if (settings.RivalryLimits && rivalry != null)
-                    _rivalry = new RivalryLink(rivalry, f => f >= 0 && f < rel.GameIndex.Length ? rel.GameIndex[f] : -1, rel.HostileToPlayer);
+                    _rivalry = new RivalryLink(rivalry, f => f >= 0 && f < rel.GameIndex.Count ? rel.GameIndex[f] : -1, rel.HostileToPlayer);
+            }
+            if (loaded && _war.GetModule("warfare") is Modules.Warfare loadedWar && loadedWar.Cfg.FactionKeys.Count > 0)
+            {
+                // a faction that took a base mid-game before this save stays in the main war on reload
+                foreach (var p in _war.Places)
+                    if (p.Kind == PlaceKind.Base && !p.PlayerOwned && p.Owner >= 0 && p.Owner != p.OrigOwner && !_war.Factions[p.Owner].Fauna)
+                    {
+                        string key = _war.Factions[p.Owner].Key;
+                        if (!loadedWar.Cfg.FactionKeys.Contains(key))
+                        {
+                            loadedWar.Cfg.FactionKeys.Add(key);
+                            if (_squads != null && !_squads.Cfg.Templates.ContainsKey(key) && GameSource.WarTemplates(data, key) is { } tpl)
+                                _squads.Cfg.Templates[key] = tpl;
+                        }
+                    }
             }
             StartPlans(world);
             _newsSeq = _war.Events.Count == 0 ? 0 : _war.Events[^1].Seq;
@@ -514,6 +582,51 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
             DustlifeApi.Attach(null);
             DustlifeView.Publish(null);
         }
+    }
+
+    /// <summary>
+    /// A real, non-player faction that held no placed town at startup just took one mid-game: add it to the war and relations at once
+    /// (and to the main war + real squads when it takes a base), instead of leaving the town held by nobody until a reload.
+    /// </summary>
+    int RegisterMidGameFaction(string factionKey, Place place)
+    {
+        if (_war == null || _rel == null || factionKey == Meitou.Data.Gameplay.FactionData.PlayerId) return -1;
+        int fi = _war.FindFaction(factionKey);
+        if (fi < 0)
+        {
+            int gameIdx = data.FactionIndex(factionKey);
+            if (gameIdx < 0 || gameIdx >= data.Factions.Count) return -1;
+            var fd = data.Factions[gameIdx];
+            if (fd.NotReal) return -1;
+            fi = _war.AddFaction(fd.Id, fd.Name, fauna: false, slaver: Lore.Slavers.Contains(fd.Id));
+            _rel.Add(data.Relations.IndexOf(fd.Id));
+            log($"mid-game faction {fd.Name} took {place.Name} and is now in Dustlife's world");
+        }
+
+        if (place.Kind == PlaceKind.Base && _war.GetModule("warfare") is Modules.Warfare wf
+            && wf.Cfg.FactionKeys.Count > 0 && !wf.Cfg.FactionKeys.Contains(factionKey))
+        {
+            wf.Cfg.FactionKeys.Add(factionKey);
+            if (_squads != null && !_squads.Cfg.Templates.ContainsKey(factionKey) && GameSource.WarTemplates(data, factionKey) is { } tpl)
+                _squads.Cfg.Templates[factionKey] = tpl;
+            log($"mid-game faction {_war.Factions[fi].Name} joined the main war from {place.Name}");
+        }
+
+        return fi;
+    }
+
+    string? OccupationTemplate(string factionKey)
+    {
+        if (_squads == null) return null;
+        if (_squads.Cfg.TemplateFor("warfare", factionKey, invader: false) is { } patrol) return patrol;
+        if (_squads.Cfg.TemplateFor("warfare", factionKey, invader: true) is { } inv) return inv;
+        if (GameSource.WarTemplates(data, factionKey) is { } found)
+        {
+            _squads.Cfg.Templates[factionKey] = found;
+            return found.Patrol;
+        }
+
+        return null;
     }
 
     /// <summary>The links' sections after the war in the save (<see cref="LinkSave"/>); the war itself is already read.</summary>
@@ -538,7 +651,7 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
 
     List<WorldEvent> DrainFreshEvents()
     {
-        if (_war == null) return [];
+        if (_war == null || _war.Events.Count == 0 || _war.Events[^1].Seq <= _newsSeq) return [];
         List<WorldEvent>? fresh = null;
         foreach (var e in _war.Events)
         {
@@ -648,7 +761,7 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
             string text = n.Kind switch
             {
                 Modules.ThreatNote.Warned => ModText.Format("War orders: {1} will march from {2} on your town {3} in about {4}. They come for {5}.", who, from, p.Name, time,
-                    ModText.Get(n.Motive == "slaves" ? "slaves" : "its stores")),
+                    ModText.Get("its stores")),
                 Modules.ThreatNote.Marching => ModText.Format("{1} have marched on your town {2}.", who, p.Name),
                 Modules.ThreatNote.Arrived => ModText.Format("{1} are camped outside your town {2}. They attack when your people are there, and wait about {3} if they are not.", who, p.Name, time),
                 Modules.ThreatNote.Waiting => ModText.Format("{1} still besiege your town {2}. If nobody comes, they leave in about {3} with some of its stores.", who, p.Name, time),
@@ -806,6 +919,9 @@ public sealed class DustlifeSettings
 
     [Setting("Off-screen town takeovers", Hint = "When Dustlife conquers a town off screen, switch it to a matching faction override and rehome its defeated garrison. This changes the town in your save for good (off by default).")]
     public bool TownTakeovers { get; set; }
+
+    [Setting("Occupying guards in taken towns", Hint = "When a faction conquers a town that has no override for it (or while off-screen town takeovers are off), the old owner's guards are held back and the winner posts real occupying squads there while you are near. If the old owner retakes the town, its own guards return.")]
+    public bool OccupyingGuards { get; set; } = true;
 
     [Setting("Modded factions join the war", Hint = "A faction added by another mod that holds a town fights the war too, against the enemies the game gives it. Near you its war bands use that faction's own roaming squads; a faction without any fights off screen only.")]
     public bool ModdedFactions { get; set; } = true;

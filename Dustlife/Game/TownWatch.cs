@@ -34,10 +34,10 @@ public sealed class TownWatch
 
     /// <summary>
     /// Compares the towns with what was seen last and applies each change to <paramref name="w"/>: the place's holder becomes the new
-    /// version's faction (nobody when that faction is not in the world), its bands that are not the new holder's leave for home or the
-    /// nearest place of theirs, and the news says it. Returns the places that changed.
+    /// version's faction (nobody when that faction is not in the world and <paramref name="onFaction"/> does not add it), its bands that
+    /// are not the new holder's leave for home or the nearest place of theirs, and the news says it. Returns the places that changed.
     /// </summary>
-    public List<int> Poll(World w, IEnumerable<(string Key, TownVersion Now)> towns, IRelations rel)
+    public List<int> Poll(World w, IEnumerable<(string Key, TownVersion Now)> towns, IRelations rel, Func<string, Place, int>? onFaction = null)
     {
         var changed = new List<int>();
         foreach (var (key, now) in towns)
@@ -47,7 +47,7 @@ public sealed class TownWatch
             _seen[key] = now;
             int id = w.FindPlace(key);
             if (id < 0) continue;
-            if (Apply(w, w.Places[id], now, rel)) changed.Add(id);
+            if (Apply(w, w.Places[id], now, rel, onFaction)) changed.Add(id);
         }
 
         return changed;
@@ -55,10 +55,10 @@ public sealed class TownWatch
 
     /// <summary>False when the new version keeps the same holder (Shark's clan versions are all held by the Swampers): the switch is
     /// counted, and nothing changes hands, so no band is sent away and the news says nothing.</summary>
-    bool Apply(World w, Place p, TownVersion now, IRelations rel)
+    bool Apply(World w, Place p, TownVersion now, IRelations rel, Func<string, Place, int>? onFaction)
     {
         int from = p.Owner;
-        int to = now.Faction is null ? -1 : w.FindFaction(now.Faction);
+        int to = now.Faction is null ? -1 : onFaction != null ? onFaction(now.Faction, p) : w.FindFaction(now.Faction);
         Switches++;
         if (to == from) { SameHolder++; return false; }
         p.Owner = to;

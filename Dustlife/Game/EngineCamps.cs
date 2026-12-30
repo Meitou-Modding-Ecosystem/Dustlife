@@ -11,7 +11,7 @@ namespace Dustlife.Game;
 /// ground, and one with no ground under it, or on ground much higher or lower than the camp's middle, is left out. Serial phases only. A
 /// game without these calls answers below 0 once and is left alone.
 /// </summary>
-public sealed class EngineCamps(Meitou.Simulation.World world, PopulationData data, int[] gameFaction) : ICampHost
+public sealed class EngineCamps(Meitou.Simulation.World world, PopulationData data, IReadOnlyList<int> gameFaction) : ICampHost
 {
     /// <summary>A piece whose ground is this far above or below the camp's middle is left out (a cliff, a pit).</summary>
     public const float MaxStep = 70;
@@ -49,7 +49,7 @@ public sealed class EngineCamps(Meitou.Simulation.World world, PopulationData da
     [MethodImpl(MethodImplOptions.NoInlining)]
     int StandCore(int key, Vector2 at, Vector2 town, int faction, bool large)
     {
-        int owner = faction >= 0 && faction < gameFaction.Length ? gameFaction[faction] : -1;
+        int owner = faction >= 0 && faction < gameFaction.Count ? gameFaction[faction] : -1;
         if (owner < 0) return 0;
         var walk = world.Walkability;
         float middle = walk.GroundHeight(at.X, at.Y);

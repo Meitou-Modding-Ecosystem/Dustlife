@@ -115,7 +115,7 @@ public sealed class TownImpact(TownImpactConfig? cfg = null)
         IReadOnlyList<WorldEvent> freshEvents,
         ITownImpactHost host,
         IReadOnlyDictionary<int, int> siteOfPlace,
-        int[] gameFaction,
+        IReadOnlyList<int> gameFaction,
         bool damageEnabled,
         bool restoreEnabled,
         bool ruinsRebuiltElsewhere = false)
@@ -207,15 +207,21 @@ public sealed class TownImpact(TownImpactConfig? cfg = null)
         Core.World war,
         ITownImpactHost host,
         IReadOnlyDictionary<int, int> siteOfPlace,
-        int[] gameFaction,
+        IReadOnlyList<int> gameFaction,
         bool damageEnabled,
         bool restoreEnabled,
         bool ruinsRebuiltElsewhere)
     {
-        var besieged = war.BesiegedPlaces();
+        if (_wear.Count == 0) return;
+        HashSet<int>? besieged = null;
         foreach (var p in war.Places)
         {
             if (!_wear.TryGetValue(p.Key, out var wear)) continue;
+            bool needRuins = damageEnabled && wear.PendingRuins > 0;
+            bool needDamage = damageEnabled && wear.SiegeDamage >= Cfg.MinStrikeWear;
+            bool needRestore = restoreEnabled && Repairs(p, ruinsRebuiltElsewhere) && wear.PendingRuins == 0 && wear.PendingRestores > 0;
+            if (!needRuins && !needDamage && !needRestore) continue;
+            if (needRestore && !needRuins && !needDamage && (besieged ??= war.BesiegedPlaces()).Contains(p.Id)) continue;
             if (!siteOfPlace.TryGetValue(p.Id, out int site) || !host.IsRegistered(site)) continue;
 
             var buildings = host.BuildingsOf(site);
@@ -231,9 +237,9 @@ public sealed class TownImpact(TownImpactConfig? cfg = null)
             if (ruinable == 0) continue;
 
             int maxRuined = Math.Max(1, (int)MathF.Floor(ruinable * Cfg.MaxRuinedFraction));
-            int attackerGame = wear.LastAttacker >= 0 && wear.LastAttacker < gameFaction.Length ? gameFaction[wear.LastAttacker] : -1;
+            int attackerGame = wear.LastAttacker >= 0 && wear.LastAttacker < gameFaction.Count ? gameFaction[wear.LastAttacker] : -1;
 
-            if (damageEnabled && wear.PendingRuins > 0)
+            if (needRuins)
             {
                 foreach (var b in OrderForDamage(buildings))
                 {
@@ -249,7 +255,7 @@ public sealed class TownImpact(TownImpactConfig? cfg = null)
                 if (ruined >= maxRuined) wear.PendingRuins = 0;
             }
 
-            if (damageEnabled && wear.SiegeDamage >= Cfg.MinStrikeWear)
+            if (needDamage)
             {
                 foreach (var b in OrderForDamage(buildings))
                 {
@@ -271,7 +277,7 @@ public sealed class TownImpact(TownImpactConfig? cfg = null)
                 }
             }
 
-            if (restoreEnabled && Repairs(p, ruinsRebuiltElsewhere) && !besieged.Contains(p.Id) && wear.PendingRuins == 0 && wear.PendingRestores > 0)
+            if (needRestore && wear.PendingRuins == 0 && !(besieged ??= war.BesiegedPlaces()).Contains(p.Id))
             {
                 foreach (var b in OrderForRestore(buildings))
                 {

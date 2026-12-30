@@ -369,6 +369,14 @@ public sealed class World
 
     // ------------------------------------------------------------------ running
 
+    /// <summary>Whether <see cref="Advance"/> will run at least one simulation step at <paramref name="gameHoursNow"/>.</summary>
+    public bool StepDue(double gameHoursNow)
+    {
+        if (!Finite(gameHoursNow) || LastTick < 0 || gameHoursNow < LastTick) return false;
+        float tick = Finite(Cfg.TickHours) && Cfg.TickHours > 0.01f ? Math.Min(Cfg.TickHours, 6.0f) : 0.01f;
+        return gameHoursNow - LastTick >= tick;
+    }
+
     /// <summary>
     /// Catches the world up to the game clock, at most <paramref name="maxSteps"/> ticks per call (the rest follows on later calls, so a
     /// long absence never stalls a frame); never more than a month behind; after a long absence in coarse steps. Returns the ticks run.
