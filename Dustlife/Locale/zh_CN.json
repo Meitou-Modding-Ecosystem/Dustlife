@@ -13,6 +13,12 @@
   "Factions holding a town peacefully gradually repair war damage and stand ruins back up. With PZA's Supply Lines running, it rebuilds mines, farms and ruins from delivered materials instead, and Dustlife only repairs towns.": "和平占据城镇的势力会逐渐修复战争造成的破坏，并重建废墟。如果 PZA 的 Supply Lines 正在运行，则改由它用运来的材料重建矿场、农场和废墟，Dustlife 只修复城镇。",
   "Off-screen town takeovers": "画面外的城镇占领",
   "When Dustlife conquers a town off screen, switch it to a matching faction override and rehome its defeated garrison. This changes the town in your save for good (off by default).": "当 Dustlife 在画面外征服一座城镇时，该城镇会切换为相应的势力版本，战败的守军也会迁走。这会永久改变你存档中的城镇（默认关闭）。",
+  "Modded factions join the war": "模组势力加入战争",
+  "A faction added by another mod that holds a town fights the war too, against the enemies the game gives it. Near you its war bands use that faction's own roaming squads; a faction without any fights off screen only.": "由其他模组添加并占有城镇的势力也会参战，对抗游戏为它设定的敌人。在你附近，它的战团会使用该势力自己的巡游小队。没有这类小队的势力只在画面外作战。",
+  "Swamp gang war": "沼泽帮派战争",
+  "When Big Grim falls and another boss takes Shark, the Swamp's clans fight over each other's villages, fast and small, off screen. The Swamp Ninjas and Red Sabres fight either way. Shark itself is never touched (a test: off by default).": "大格里姆倒下、另一位头目占据鲨鱼镇后，沼泽各帮派会争夺彼此的村庄：规模小、节奏快，并且只在画面外进行。沼泽忍者和红剑团无论如何都会交战。鲨鱼镇本身绝不会被波及（测试功能：默认关闭）。",
+  "Siege camps near you": "你附近的围城营地",
+  "A siege near your people is a real camp outside the town: the besiegers gather there band by band, and walk in when the town is ready to fall. Attack the camp and the siege loses those men. Needs \"Real squads near you\".": "在你的人附近发生的围城，会在城外出现真实的营地：围城方一队一队在那里集结，等城镇即将陷落时攻入。攻击营地，围城方就会失去这些人。需要开启“你附近的真实小队”。",
   "War plans": "战争计划",
   "Attacks on held towns are planned for two to four days. The Shinobi Thieves sell (or lose) copies of the orders: get one and the attack is marked on your map.": "对已占据城镇的进攻会筹划两到四天。忍者盗贼团会出售（或弄丢）命令的副本。拿到一份，那次进攻就会标记在你的地图上。",
   "Siege supply": "围城补给",
@@ -29,6 +35,8 @@
   "With Rivalry Core installed, a war band hostile to you joins its one-hostile-party limit, rest and queue before it becomes a real squad near you.": "安装了 Rivalry Core 后，对你敌对的战团在你附近变成真实小队之前，会遵守其同时只有一个敌对队伍的限制、休整和排队。",
   "War bands strike outlaw camps": "战团袭击法外之徒营地",
   "With The Wasteland Remembers installed, a war band on its own ground scatters an outlaw camp it walks onto: only outlaws you have heard of, never in their first week, at most once a month, and never killing them (a test: off by default).": "安装了 The Wasteland Remembers 后，在自己地盘上的战团会驱散它遇到的法外之徒营地：只针对你听说过的法外之徒，绝不在他们的第一周，最多每月一次，而且从不杀死他们（测试功能，默认关闭）。",
+  "War news on screen": "屏幕上的战争新闻",
+  "Tells you the war's events as notices: sieges, places taken and broken sieges from the whole map, marches and raids only near your people.": "以通知告诉你战争中的事件：全地图的围城、被攻占的地方和被打破的围城；行军和袭击只在你的人附近时才提示。",
   "War news in the log": "日志中的战争新闻",
   "Writes the war's bigger events to the game's log.": "把战争中的重大事件写入游戏日志。",
   "War on the map": "地图上的战争",
@@ -139,5 +147,7 @@
   "1 day": "1天",
   "{1} days": "{1}天",
   "1 hour": "1小时",
-  "{1} hours": "{1}小时"
+  "{1} hours": "{1}小时",
+  "Minor faction wars": "小势力战争",
+  "Small wars between minor factions the game's own records name as enemies, fast and off screen: the Reavers, Skeleton Bandits, Crab Raiders and Skin Bandits in the south-east, and Deadcat and the Cannibal Hunters against the Cannibals in the north. Camps change hands, a faction's home is never taken (a test: off by default).": "游戏自身数据中互为敌人的小势力之间的小规模战争，节奏快，在屏幕外进行：东南部的掠夺者、骷髅强盗、螃蟹袭击者和剥皮强盗，以及北方的死猫和食人族猎人对抗食人族。营地会易主，但势力的老家永远不会被夺走（测试：默认关闭）。"
 }

@@ -324,8 +324,10 @@ public sealed class PlansAndSupplyTests
         Sync();
         Sync();
         Assert.True(game.Ordered);
+        int before = game.Marches;
         squads.Steer(w, game);
         Assert.True(game.Ordered);                                          // nobody fights: the order stays
+        Assert.Equal((before + 1, 1L), (game.Marches, squads.Renewed));     // and is given again, so a patrol of the squad's own cannot undo it
 
         game.InFight = true;
         squads.Steer(w, game);

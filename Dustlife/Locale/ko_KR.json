@@ -13,6 +13,12 @@
   "Factions holding a town peacefully gradually repair war damage and stand ruins back up. With PZA's Supply Lines running, it rebuilds mines, farms and ruins from delivered materials instead, and Dustlife only repairs towns.": "도시를 평화롭게 다스리는 세력은 전쟁 피해를 조금씩 고치고 폐허를 다시 세웁니다. PZA의 Supply Lines가 돌아가고 있으면 대신 배달된 자재로 광산, 농장, 폐허를 재건하고 Dustlife는 도시만 수리합니다.",
   "Off-screen town takeovers": "화면 밖 도시 점령",
   "When Dustlife conquers a town off screen, switch it to a matching faction override and rehome its defeated garrison. This changes the town in your save for good (off by default).": "Dustlife가 화면 밖에서 도시를 정복하면 도시는 알맞은 세력 버전으로 바뀌고 패배한 수비대는 이주합니다. 저장된 게임의 도시가 영구히 바뀝니다(기본값 꺼짐).",
+  "Modded factions join the war": "모드 세력도 전쟁에 참여",
+  "A faction added by another mod that holds a town fights the war too, against the enemies the game gives it. Near you its war bands use that faction's own roaming squads; a faction without any fights off screen only.": "다른 모드가 추가한 세력도 마을을 가지고 있으면 전쟁에 참여하며, 게임이 정한 적과 싸웁니다. 당신 근처에서는 그 세력의 순찰 분대가 전쟁 부대로 나타납니다. 순찰 분대가 없는 세력은 화면 밖에서만 싸웁니다.",
+  "Swamp gang war": "늪지 갱단 전쟁",
+  "When Big Grim falls and another boss takes Shark, the Swamp's clans fight over each other's villages, fast and small, off screen. The Swamp Ninjas and Red Sabres fight either way. Shark itself is never touched (a test: off by default).": "빅 그림이 쓰러지고 다른 보스가 샤크를 차지하면, 늪지의 클랜들이 서로의 마을을 두고 싸웁니다. 규모가 작고 빠르며 화면 밖에서 진행됩니다. 늪지 닌자와 레드 세이버는 언제나 싸웁니다. 샤크 자체는 건드리지 않습니다(테스트 기능: 기본값 꺼짐).",
+  "Siege camps near you": "근처의 포위 진영",
+  "A siege near your people is a real camp outside the town: the besiegers gather there band by band, and walk in when the town is ready to fall. Attack the camp and the siege loses those men. Needs \"Real squads near you\".": "당신의 일행 근처에서 벌어지는 포위는 마을 밖의 실제 진영으로 나타납니다. 포위군은 부대별로 그곳에 모이고, 마을이 함락 직전이 되면 쳐들어갑니다. 진영을 공격하면 포위군은 그 병력을 잃습니다. \"근처의 실제 분대\"가 필요합니다.",
   "War plans": "전쟁 계획",
   "Attacks on held towns are planned for two to four days. The Shinobi Thieves sell (or lose) copies of the orders: get one and the attack is marked on your map.": "점령된 도시에 대한 공격은 2일에서 4일 동안 계획됩니다. 시노비 도둑단은 명령서 사본을 팔거나 잃어버립니다. 하나를 손에 넣으면 그 공격이 지도에 표시됩니다.",
   "Siege supply": "포위 보급",
@@ -29,6 +35,8 @@
   "With Rivalry Core installed, a war band hostile to you joins its one-hostile-party limit, rest and queue before it becomes a real squad near you.": "Rivalry Core가 설치되어 있으면 당신에게 적대적인 전투대는 근처에서 실제 분대가 되기 전에 적대 집단 하나 제한, 휴식, 대기열을 따릅니다.",
   "War bands strike outlaw camps": "전투대가 무법자 야영지를 습격",
   "With The Wasteland Remembers installed, a war band on its own ground scatters an outlaw camp it walks onto: only outlaws you have heard of, never in their first week, at most once a month, and never killing them (a test: off by default).": "The Wasteland Remembers가 설치되어 있으면 자기 땅에 있는 전투대가 마주친 무법자 야영지를 흩어 놓습니다. 당신이 소문을 들은 무법자만 대상이며, 첫 주에는 건드리지 않고, 많아야 한 달에 한 번이며, 절대 죽이지 않습니다(시험 기능, 기본값 꺼짐).",
+  "War news on screen": "화면의 전쟁 소식",
+  "Tells you the war's events as notices: sieges, places taken and broken sieges from the whole map, marches and raids only near your people.": "전쟁의 사건을 알림으로 알려 줍니다. 포위, 점령, 깨진 포위는 지도 전체에서, 행군과 습격은 아군 근처의 것만 알립니다.",
   "War news in the log": "로그의 전쟁 소식",
   "Writes the war's bigger events to the game's log.": "전쟁의 큰 사건을 게임 로그에 기록합니다.",
   "War on the map": "지도 위의 전쟁",
@@ -139,5 +147,7 @@
   "1 day": "1일",
   "{1} days": "{1}일",
   "1 hour": "1시간",
-  "{1} hours": "{1}시간"
+  "{1} hours": "{1}시간",
+  "Minor faction wars": "소세력 전쟁",
+  "Small wars between minor factions the game's own records name as enemies, fast and off screen: the Reavers, Skeleton Bandits, Crab Raiders and Skin Bandits in the south-east, and Deadcat and the Cannibal Hunters against the Cannibals in the north. Camps change hands, a faction's home is never taken (a test: off by default).": "게임 자체 데이터에서 서로 적으로 지정된 소세력 사이의 작은 전쟁입니다. 빠르게, 화면 밖에서 진행됩니다. 남동쪽에서는 리버, 스켈레톤 도적, 크랩 레이더, 스킨 도적이, 북쪽에서는 데드캣과 식인종 사냥꾼이 식인종과 싸웁니다. 야영지는 주인이 바뀌지만 세력의 본거지는 절대 빼앗기지 않습니다(테스트: 기본값은 꺼짐)."
 }

@@ -12,6 +12,8 @@ public sealed class WarfareConfig
     /// <summary>The module name: also the band owner tag and the save tag ("warfare", "front.bast").</summary>
     public string Name = "warfare";
     /// <summary>Only places inside the circle take part.</summary>
+    /// <summary>Circles this war leaves alone (another theatre's ground): no place inside is its target, spawn or claim.</summary>
+    public List<(Vector2 Center, float Radius)> LeaveOut = [];
     public bool Scoped;
     public Vector2 Center;
     public float Radius;
@@ -516,7 +518,8 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
     /// A place this war covers: active, not locked, inside the circle when scoped.
     /// </summary>
     public bool InScope(World w, int placeId) =>
-        w.PlaceById(placeId) is { Active: true, Locked: false } p && (!Cfg.Scoped || Vector2.Distance(p.Pos, Cfg.Center) <= Cfg.Radius);
+        w.PlaceById(placeId) is { Active: true, Locked: false } p && (!Cfg.Scoped || Vector2.Distance(p.Pos, Cfg.Center) <= Cfg.Radius)
+        && !Cfg.LeaveOut.Any(c => Vector2.Distance(p.Pos, c.Center) <= c.Radius);
 
     /// <summary>
     /// A faction this war runs: not fauna, enabled, and in the list when there is one.

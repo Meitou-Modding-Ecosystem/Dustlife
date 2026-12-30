@@ -46,4 +46,9 @@
     </ItemGroup>
   </Target>
 
+  <!-- SharedSquadsTests reads what the mod declares -->
+  <ItemGroup>
+    <EmbeddedResource Include="../Dustlife/meitou.json" LogicalName="meitou.json" />
+  </ItemGroup>
+
 </Project>

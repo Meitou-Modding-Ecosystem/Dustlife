@@ -1,10 +1,25 @@
 # Dustlife for Meitou
 
-> **Version 0.9.7** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
+> **Version 0.11.2** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
 >
-> - **0.9.7:** co-op: each clan hears its own news (the stolen orders it reads, the food it trades in a besieged town, a supply column lost near
+> - **0.11.2:** co-op: each clan hears its own news (the stolen orders it reads, the food it trades in a besieged town, a supply column lost near
 >   it), and how a known attack ended reaches every clan; a faction at war with a joined clan, not only the host's, no longer appears out of thin air in
 >   front of it and joins Rivalry Core's hostile limit.
+> - **0.11.1:** a minor war's siege is a real camp outside the place: it stands for about two hours, then walks in; at a place with no
+>   defenders left it walks in at once.
+> - **0.11.0:** minor faction wars (a test; setting, off by default): small, fast wars between minor factions the game's own records name as
+>   enemies. South-east: Reavers, Skeleton Bandits, Crab Raiders and Skin Bandits. North: Deadcat and the Cannibal Hunters against the
+>   Cannibals. Camps change hands, a faction's home is never taken. Near you their crews are real squads. More regions are to come.
+> - **0.10.1:** with "Off-screen town takeovers" on, a taken town gets the right version when the data has several for the same faction
+>   (Reactive World's story stages).
+> - **0.10.0:** the war shows. War news on screen: bigger war events from the whole map, and marches, raids and sieges near you, as the game's own
+>   notices (setting, on by default). Siege camps: a band besieging a town near you is a real camp outside it, more bands join it, and when the
+>   town is ready to fall they walk in and fight (setting, on by default). Factions added by other mods that hold a town join the war (setting, on
+>   by default). The Swamp gang war: once Shark changes boss the Swamp gangs fight over each other's villages (setting, off by default).
+> - **0.9.8:** Dustlife and War Orchestration can be in any order in the mod list. With 0.9.7 the game refused Dustlife when War Orchestration was
+>   below it.
+> - **0.9.7:** with War Orchestration 0.6.0 or later loaded, war bands near you count toward the limit of real squads it shares between mods (4),
+>   so the mods together don't flood the roads. War bands already in a save always stay. Without War Orchestration nothing changes.
 > - **0.9.6:** co-op: joined players see the war on their World Map (sieges, planned attacks, marching bands, captured towns), and `dustlife status` tells them
 >   what it shows; `dustlife off` clears the markers.
 > - **0.9.5:** the whole war band joins a fight: it protects the members who are attacked or chased, not the first one who fights, and a member hit on

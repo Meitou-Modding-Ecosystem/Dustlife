@@ -13,6 +13,12 @@
   "Factions holding a town peacefully gradually repair war damage and stand ruins back up. With PZA's Supply Lines running, it rebuilds mines, farms and ruins from delivered materials instead, and Dustlife only repairs towns.": "Facções que mantêm uma cidade em paz reparam aos poucos os danos da guerra e reerguem as ruínas. Com o Supply Lines de PZA rodando, ele reconstrói minas, fazendas e ruínas com materiais entregues e o Dustlife só repara as cidades.",
   "Off-screen town takeovers": "Tomada de cidades fora da tela",
   "When Dustlife conquers a town off screen, switch it to a matching faction override and rehome its defeated garrison. This changes the town in your save for good (off by default).": "Quando o Dustlife conquista uma cidade fora da tela, ela muda para uma variante de facção correspondente e sua guarnição derrotada é realocada. Isso muda a cidade no seu jogo salvo para sempre (desligado por padrão).",
+  "Modded factions join the war": "Facções de mods entram na guerra",
+  "A faction added by another mod that holds a town fights the war too, against the enemies the game gives it. Near you its war bands use that faction's own roaming squads; a faction without any fights off screen only.": "Uma facção adicionada por outro mod que controla uma cidade também luta na guerra, contra os inimigos que o jogo lhe dá. Perto de você, os bandos de guerra dela usam os esquadrões errantes da própria facção. Uma facção que não tem nenhum luta apenas fora da tela.",
+  "Swamp gang war": "Guerra de gangues do Pântano",
+  "When Big Grim falls and another boss takes Shark, the Swamp's clans fight over each other's villages, fast and small, off screen. The Swamp Ninjas and Red Sabres fight either way. Shark itself is never touched (a test: off by default).": "Quando Big Grim cai e outro chefe toma Shark, os clãs do Pântano disputam as vilas uns dos outros: rápido, em pequena escala e fora da tela. Os Ninjas do Pântano e os Sabres Vermelhos lutam de qualquer forma. Shark nunca é tocada (um teste: desativado por padrão).",
+  "Siege camps near you": "Acampamentos de cerco perto de você",
+  "A siege near your people is a real camp outside the town: the besiegers gather there band by band, and walk in when the town is ready to fall. Attack the camp and the siege loses those men. Needs \"Real squads near you\".": "Um cerco perto do seu pessoal é um acampamento real fora da cidade: os sitiantes se reúnem ali bando a bando e entram quando a cidade está prestes a cair. Ataque o acampamento e o cerco perde esses homens. Requer \"Esquadrões reais perto de você\".",
   "War plans": "Planos de guerra",
   "Attacks on held towns are planned for two to four days. The Shinobi Thieves sell (or lose) copies of the orders: get one and the attack is marked on your map.": "Ataques a cidades ocupadas são planejados por dois a quatro dias. Os Ladrões Shinobi vendem (ou perdem) cópias das ordens. Consiga uma e o ataque fica marcado no seu mapa.",
   "Siege supply": "Suprimento de cerco",
@@ -29,6 +35,8 @@
   "With Rivalry Core installed, a war band hostile to you joins its one-hostile-party limit, rest and queue before it becomes a real squad near you.": "Com o Rivalry Core instalado, um bando de guerra hostil a você entra no limite de um grupo hostil dele, descansa e espera a vez antes de virar um esquadrão real perto de você.",
   "War bands strike outlaw camps": "Bandos de guerra atacam acampamentos de foras da lei",
   "With The Wasteland Remembers installed, a war band on its own ground scatters an outlaw camp it walks onto: only outlaws you have heard of, never in their first week, at most once a month, and never killing them (a test: off by default).": "Com The Wasteland Remembers instalado, um bando de guerra em seu próprio território dispersa um acampamento de foras da lei que encontra pelo caminho: só foras da lei de quem você já ouviu falar, nunca na primeira semana deles, no máximo uma vez por mês e sem nunca matá-los (um teste, desligado por padrão).",
+  "War news on screen": "Notícias de guerra na tela",
+  "Tells you the war's events as notices: sieges, places taken and broken sieges from the whole map, marches and raids only near your people.": "Avisa você dos eventos da guerra: cercos, lugares tomados e cercos rompidos do mapa inteiro; marchas e incursões só perto do seu pessoal.",
   "War news in the log": "Notícias de guerra no registro",
   "Writes the war's bigger events to the game's log.": "Escreve os maiores acontecimentos da guerra no registro do jogo.",
   "War on the map": "Guerra no mapa",
@@ -139,5 +147,7 @@
   "1 day": "1 dia",
   "{1} days": "{1} dias",
   "1 hour": "1 hora",
-  "{1} hours": "{1} horas"
+  "{1} hours": "{1} horas",
+  "Minor faction wars": "Guerras de facções menores",
+  "Small wars between minor factions the game's own records name as enemies, fast and off screen: the Reavers, Skeleton Bandits, Crab Raiders and Skin Bandits in the south-east, and Deadcat and the Cannibal Hunters against the Cannibals in the north. Camps change hands, a faction's home is never taken (a test: off by default).": "Pequenas guerras entre facções menores que os próprios dados do jogo apontam como inimigas, rápidas e fora da tela: os Reavers, os Bandidos Esqueleto, os Saqueadores Caranguejo e os Bandidos de Pele no sudeste, e Deadcat e os Caçadores de Canibais contra os Canibais no norte. Acampamentos mudam de mãos; o lar de uma facção nunca é tomado (um teste: desativado por padrão)."
 }

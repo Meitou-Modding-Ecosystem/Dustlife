@@ -29,13 +29,87 @@ public static class GameSource
         w.AddModule(new Economy(Lore.Economy(settings.CutRoads)));
         w.AddModule(new Slavery());
         w.AddModule(new Fauna());
-        w.AddModule(new Warfare(Lore.War(settings.Motives, settings.HubTheatre, settings.WarPlans, settings.SiegeSupply)));
+        var war = Lore.War(settings.Motives, settings.HubTheatre, settings.WarPlans, settings.SiegeSupply);
+        if (settings.ModdedFactions) war.FactionKeys.AddRange(ModdedWarFactions(data, factions).Where(k => !war.FactionKeys.Contains(k)));
+        SwampState? swamp = null;
+        if (settings.SwampTheatre) war.LeaveOut.Add((SwampTheatre.Center, SwampTheatre.Radius));
+        w.AddModule(new Warfare(war));
+        if (settings.SwampTheatre)
+        {
+            SwampTheatre.Apply(w);
+            swamp = new SwampState();
+            w.AddModule(swamp);
+            swamp.Sync(w);
+            w.AddModule(new Warfare(SwampTheatre.War(SwampTheatre.Pace)));
+        }
+
+        if (settings.MinorWars)
+            foreach (var t in MinorTheatres.All)
+            {
+                t.Apply(w);
+                w.AddModule(new Warfare(t.War()));
+            }
 
         var relations = data.Relations;
         int[] gameIndex = [.. w.Factions.Select(f => relations.IndexOf(f.Key))];
-        var rel = new GameRelations(gameIndex, relations.IsHostile, f => relations.PlayerFaction >= 0 && relations.IsHostile(f, relations.PlayerFaction));
+        HashSet<int> clans = [.. SwampTheatre.Clans.Select(relations.IndexOf).Where(i => i >= 0)];
+        Func<int, int, bool> hostile = swamp == null ? relations.IsHostile
+            : (a, b) => relations.IsHostile(a, b) || (a != b && swamp.Hot && clans.Contains(a) && clans.Contains(b));   // the clans' war is not the game's
+        var rel = new GameRelations(gameIndex, hostile, f => relations.PlayerFaction >= 0 && relations.IsHostile(f, relations.PlayerFaction));
         return (w, rel);
     }
+
+    /// <summary>The game's own data files: a faction first defined by any other file comes from a mod.</summary>
+    static readonly HashSet<string> VanillaFiles = new(StringComparer.OrdinalIgnoreCase) { "gamedata.base", "Newwworld.mod", "Dialogue.mod", "rebirth.mod" };
+
+    /// <summary>Whether a mod's file defined the faction (not one of the game's four). A record the data does not have is not a mod's.</summary>
+    public static bool IsModded(PopulationData data, string factionId) =>
+        data.Db.Find(factionId) is { } r && !VanillaFiles.Contains(Path.GetFileName(r.DefinedBy));
+
+    /// <summary>
+    /// The mod-added factions that join the war: people (no animal faction) holding a placed town. Their enemies are the game's own relations;
+    /// only one that holds a base raises bands, as for every faction.
+    /// </summary>
+    public static List<string> ModdedWarFactions(PopulationData data, IReadOnlyList<MapFaction> factions) =>
+        [.. factions.Where(f => !f.Fauna && IsModded(data, f.Key)).Select(f => f.Key)];
+
+    /// <summary>
+    /// A mod-added faction's war squads, picked from its own <c>squads</c> and <c>squad default</c> lists: no traders, no unique squads, no
+    /// slave trains, no squads that live in a building or a nest, and only squads the game would spawn for this faction. The roaming military
+    /// ones when it has any. The biggest is its invader, the smallest its patrol. Null: it has none, and its bands stay off screen.
+    /// </summary>
+    public static (string Invader, string Patrol)? WarTemplates(PopulationData data, string factionId)
+    {
+        int fi = data.FactionIndex(factionId);
+        if (fi < 0) return null;
+        var fd = data.Factions[fi];
+        var found = new List<(SquadTemplate T, int Size)>();
+        foreach (var id in fd.Squads.Concat(fd.SquadDefault).Select(l => l.Id).Distinct(StringComparer.Ordinal))
+        {
+            if (data.Db.Find(id) is not { } record || !Meitou.Data.World.ResidentHomes.IsTemplate(record)) continue;
+            var t = SquadTemplate.From(record);
+            if (t.IsTrader || t.IsUnique || t.Slaves.Count > 0 || t.Prisoners.Count > 0 || t.Building != null || t.Nest.Count > 0) continue;
+            if (data.SpawnFactionOf(t) != fi) continue;
+            int size = WarSquadSize(t);
+            if (size > 0) found.Add((t, size));
+        }
+
+        if (found.Any(c => c.T.RoamingMilitary)) found.RemoveAll(c => !c.T.RoamingMilitary);
+        if (found.Count == 0) return null;
+        var bySize = found.OrderBy(c => c.Size).ThenBy(c => c.T.Id, StringComparer.Ordinal).ToList();
+        return (bySize[^1].T.Id, bySize[0].T.Id);
+    }
+
+    /// <summary>A squad template's people at most: its listed members (each link's larger count, at least one) and its random ones.</summary>
+    public static int WarSquadSize(SquadTemplate t) =>
+        (t.Leader != null ? 1 : 0) + t.Squad.Concat(t.Squad2).Sum(l => Math.Max(1, Math.Max(l.V0, l.V1))) + Math.Max(t.NumRandomChars, t.NumRandomCharsMax);
+
+    /// <summary>
+    /// Whether the Swamp's order has broken: Shark stands as a version where another clan's boss has moved in (the game's own overrides, which
+    /// take when Big Grim is gone), and not the last one, where no boss is left.
+    /// </summary>
+    public static bool SwampHot(PopulationData data) =>
+        data.Sites.Any(s => s.Record.Name == "Shark" && s.Replacement is { } r && !r.Name.Contains("all ded", StringComparison.OrdinalIgnoreCase));
 
     static string Key(string nodeId) => nodeId.StartsWith("town:", StringComparison.Ordinal) ? nodeId[5..] : nodeId;
 

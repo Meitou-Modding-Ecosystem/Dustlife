@@ -13,6 +13,12 @@
   "Factions holding a town peacefully gradually repair war damage and stand ruins back up. With PZA's Supply Lines running, it rebuilds mines, farms and ruins from delivered materials instead, and Dustlife only repairs towns.": "Фракции, мирно удерживающие город, постепенно чинят военный урон и отстраивают руины. Если работает Supply Lines от PZA, он отстраивает шахты, фермы и руины из доставленных материалов, а Dustlife только чинит города.",
   "Off-screen town takeovers": "Захват городов за кадром",
   "When Dustlife conquers a town off screen, switch it to a matching faction override and rehome its defeated garrison. This changes the town in your save for good (off by default).": "Когда Dustlife захватывает город за кадром, город переходит на подходящий вариант фракции, а его разбитый гарнизон переселяется. Это навсегда меняет город в вашем сохранении (по умолчанию выключено).",
+  "Modded factions join the war": "Фракции из модов вступают в войну",
+  "A faction added by another mod that holds a town fights the war too, against the enemies the game gives it. Near you its war bands use that faction's own roaming squads; a faction without any fights off screen only.": "Фракция, добавленная другим модом и владеющая городом, тоже воюет: против тех врагов, которых ей назначает игра. Рядом с вами её военные отряды используют собственные бродячие отряды этой фракции. Фракция без таких отрядов воюет только за кадром.",
+  "Swamp gang war": "Война банд на Болоте",
+  "When Big Grim falls and another boss takes Shark, the Swamp's clans fight over each other's villages, fast and small, off screen. The Swamp Ninjas and Red Sabres fight either way. Shark itself is never touched (a test: off by default).": "Когда Большой Грим падёт и Шарк займёт другой босс, кланы Болота начнут драться за деревни друг друга: быстро, малыми силами и за кадром. Болотные ниндзя и Красные сабли воюют в любом случае. Сам Шарк никогда не трогают (тест: по умолчанию выключено).",
+  "Siege camps near you": "Осадные лагеря рядом с вами",
+  "A siege near your people is a real camp outside the town: the besiegers gather there band by band, and walk in when the town is ready to fall. Attack the camp and the siege loses those men. Needs \"Real squads near you\".": "Осада рядом с вашими людьми становится настоящим лагерем у города: осаждающие собираются там отряд за отрядом и входят, когда город готов пасть. Нападите на лагерь, и осада потеряет этих бойцов. Требуется «Настоящие отряды рядом с вами».",
   "War plans": "Военные планы",
   "Attacks on held towns are planned for two to four days. The Shinobi Thieves sell (or lose) copies of the orders: get one and the attack is marked on your map.": "Атаки на занятые города планируются от двух до четырёх дней. Воры Шиноби продают (или теряют) копии приказов. Добудьте одну, и атака будет отмечена на вашей карте.",
   "Siege supply": "Снабжение осады",
@@ -29,6 +35,8 @@
   "With Rivalry Core installed, a war band hostile to you joins its one-hostile-party limit, rest and queue before it becomes a real squad near you.": "Если установлен Rivalry Core, враждебный вам боевой отряд подчиняется его ограничению в одну враждебную группу, отдыхает и ждёт очереди, прежде чем стать настоящим отрядом рядом с вами.",
   "War bands strike outlaw camps": "Боевые отряды громят лагеря изгоев",
   "With The Wasteland Remembers installed, a war band on its own ground scatters an outlaw camp it walks onto: only outlaws you have heard of, never in their first week, at most once a month, and never killing them (a test: off by default).": "Если установлен The Wasteland Remembers, боевой отряд на своей земле разгоняет лагерь изгоев, на который наткнётся: только изгоев, о которых вы слышали, никогда в их первую неделю, не чаще раза в месяц и никогда не убивая их (проба, по умолчанию выключено).",
+  "War news on screen": "Военные новости на экране",
+  "Tells you the war's events as notices: sieges, places taken and broken sieges from the whole map, marches and raids only near your people.": "Сообщает о событиях войны уведомлениями: осады, захваченные места и сорванные осады со всей карты; походы и набеги только рядом с вашими людьми.",
   "War news in the log": "Военные новости в журнале",
   "Writes the war's bigger events to the game's log.": "Записывает крупные события войны в журнал игры.",
   "War on the map": "Война на карте",
@@ -139,5 +147,7 @@
   "1 day": "1 день",
   "{1} days": "{1} дн.",
   "1 hour": "1 час",
-  "{1} hours": "{1} ч."
+  "{1} hours": "{1} ч.",
+  "Minor faction wars": "Войны малых фракций",
+  "Small wars between minor factions the game's own records name as enemies, fast and off screen: the Reavers, Skeleton Bandits, Crab Raiders and Skin Bandits in the south-east, and Deadcat and the Cannibal Hunters against the Cannibals in the north. Camps change hands, a faction's home is never taken (a test: off by default).": "Небольшие войны между малыми фракциями, которых сами данные игры называют врагами, быстрые и за кадром: Грабители, Скелеты-бандиты, Крабовые налётчики и Кожаные бандиты на юго-востоке, а на севере Мёртвые коты и Охотники на каннибалов против Каннибалов. Лагеря переходят из рук в руки, дом фракции никогда не берут (тест: по умолчанию выключено)."
 }

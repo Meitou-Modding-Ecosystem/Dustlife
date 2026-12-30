@@ -29,6 +29,12 @@ public interface ITownOverrideHost
 }
 
 /// <summary>
+/// One version of a town held by the faction that took it: its TOWN id, how many steps down the override chain it is (1: listed by the
+/// town itself), its place in the search order, how many world-state conditions it has and how many of them do not hold now.
+/// </summary>
+public readonly record struct VersionCandidate(string Id, int Depth, int Order, int Conditions, int Unmet);
+
+/// <summary>
 /// Pushes Dustlife's off-screen conquests into Meitou 0.40.0's real town override system (<c>ApplyTownVersion</c>, <c>HoldTown</c>) and
 /// rehomes defeated garrisons (<c>RehomePlatoon</c>) during <c>ITownSwitchObserver.TownSwitched</c> instead of letting them vanish.
 /// </summary>
@@ -49,6 +55,20 @@ public sealed class TownOverrides
 
     public IReadOnlyDictionary<string, string> Pending => _pending;
     public IReadOnlySet<string> Held => _held;
+
+    /// <summary>
+    /// Which version a taken town gets when the data has several for the same faction (Reactive World: four Holy Nation stages of the Hub,
+    /// "takeover" and "Prosperous" of Stack). First a version the game itself would accept now (it has conditions and all hold): the one
+    /// with the most, as the game picks. Else the one nearest the town's own record (the first stage, not a later one), then the one with
+    /// the fewest conditions that do not hold (nearest the world as it is), then the fewest conditions, then the data's order. Null: none.
+    /// </summary>
+    public static string? PickVersion(IReadOnlyList<VersionCandidate> found)
+    {
+        if (found.Count == 0) return null;
+        var live = found.Where(c => c.Conditions > 0 && c.Unmet == 0).ToList();
+        if (live.Count > 0) return live.OrderByDescending(c => c.Conditions).ThenBy(c => c.Depth).ThenBy(c => c.Order).First().Id;
+        return found.OrderBy(c => c.Depth).ThenBy(c => c.Unmet).ThenBy(c => c.Conditions).ThenBy(c => c.Order).First().Id;
+    }
 
     public void Clear()
     {

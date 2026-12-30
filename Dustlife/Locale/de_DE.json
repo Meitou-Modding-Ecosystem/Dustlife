@@ -13,6 +13,12 @@
   "Factions holding a town peacefully gradually repair war damage and stand ruins back up. With PZA's Supply Lines running, it rebuilds mines, farms and ruins from delivered materials instead, and Dustlife only repairs towns.": "Fraktionen, die eine Stadt in Frieden halten, reparieren nach und nach Kriegsschäden und richten Ruinen wieder auf. Läuft PZAs Supply Lines, baut es Minen, Farmen und Ruinen stattdessen aus gelieferten Materialien wieder auf, und Dustlife repariert nur Städte.",
   "Off-screen town takeovers": "Stadtübernahmen abseits des Bildschirms",
   "When Dustlife conquers a town off screen, switch it to a matching faction override and rehome its defeated garrison. This changes the town in your save for good (off by default).": "Erobert Dustlife abseits des Bildschirms eine Stadt, wechselt sie zu einer passenden Fraktionsvariante und ihre besiegte Garnison zieht um. Das ändert die Stadt in deinem Spielstand dauerhaft (standardmäßig aus).",
+  "Modded factions join the war": "Mod-Fraktionen ziehen in den Krieg",
+  "A faction added by another mod that holds a town fights the war too, against the enemies the game gives it. Near you its war bands use that faction's own roaming squads; a faction without any fights off screen only.": "Auch eine von einer anderen Mod hinzugefügte Fraktion, die eine Stadt hält, führt Krieg, und zwar gegen die Feinde, die das Spiel ihr gibt. In deiner Nähe nutzen ihre Kriegstrupps die eigenen umherziehenden Trupps der Fraktion. Eine Fraktion ohne solche kämpft nur abseits des Bildschirms.",
+  "Swamp gang war": "Bandenkrieg im Sumpf",
+  "When Big Grim falls and another boss takes Shark, the Swamp's clans fight over each other's villages, fast and small, off screen. The Swamp Ninjas and Red Sabres fight either way. Shark itself is never touched (a test: off by default).": "Fällt Big Grim und übernimmt ein anderer Boss Shark, kämpfen die Clans des Sumpfs um die Dörfer der anderen: schnell, klein und abseits des Bildschirms. Die Sumpf-Ninjas und die Roten Säbel kämpfen so oder so. Shark selbst wird nie angerührt (ein Test: standardmäßig aus).",
+  "Siege camps near you": "Belagerungslager in deiner Nähe",
+  "A siege near your people is a real camp outside the town: the besiegers gather there band by band, and walk in when the town is ready to fall. Attack the camp and the siege loses those men. Needs \"Real squads near you\".": "Eine Belagerung nahe deinen Leuten ist ein echtes Lager vor der Stadt: Die Belagerer sammeln sich dort Trupp für Trupp und rücken ein, wenn die Stadt reif zum Fall ist. Greifst du das Lager an, verliert die Belagerung diese Männer. Benötigt „Echte Trupps in deiner Nähe“.",
   "War plans": "Kriegspläne",
   "Attacks on held towns are planned for two to four days. The Shinobi Thieves sell (or lose) copies of the orders: get one and the attack is marked on your map.": "Angriffe auf gehaltene Städte werden zwei bis vier Tage lang geplant. Die Shinobi-Diebe verkaufen (oder verlieren) Abschriften der Befehle. Besorg dir eine und der Angriff wird auf deiner Karte markiert.",
   "Siege supply": "Belagerungsnachschub",
@@ -29,6 +35,8 @@
   "With Rivalry Core installed, a war band hostile to you joins its one-hostile-party limit, rest and queue before it becomes a real squad near you.": "Ist Rivalry Core installiert, fällt ein dir feindlicher Kriegstrupp unter dessen Grenze von einer feindlichen Gruppe, rastet und wartet, bevor er in deiner Nähe zu einem echten Trupp wird.",
   "War bands strike outlaw camps": "Kriegstrupps greifen Gesetzlosenlager an",
   "With The Wasteland Remembers installed, a war band on its own ground scatters an outlaw camp it walks onto: only outlaws you have heard of, never in their first week, at most once a month, and never killing them (a test: off by default).": "Ist The Wasteland Remembers installiert, zerstreut ein Kriegstrupp auf eigenem Gebiet ein Gesetzlosenlager, auf das er stößt: nur Gesetzlose, von denen du gehört hast, nie in ihrer ersten Woche, höchstens einmal im Monat und ohne sie zu töten (ein Test, standardmäßig aus).",
+  "War news on screen": "Kriegsnachrichten auf dem Bildschirm",
+  "Tells you the war's events as notices: sieges, places taken and broken sieges from the whole map, marches and raids only near your people.": "Meldet dir die Ereignisse des Krieges als Hinweise: Belagerungen, eroberte Orte und gebrochene Belagerungen von der ganzen Karte, Märsche und Überfälle nur in der Nähe deiner Leute.",
   "War news in the log": "Kriegsnachrichten im Protokoll",
   "Writes the war's bigger events to the game's log.": "Schreibt die größeren Ereignisse des Krieges ins Protokoll des Spiels.",
   "War on the map": "Krieg auf der Karte",
@@ -139,5 +147,7 @@
   "1 day": "1 Tag",
   "{1} days": "{1} Tage",
   "1 hour": "1 Stunde",
-  "{1} hours": "{1} Stunden"
+  "{1} hours": "{1} Stunden",
+  "Minor faction wars": "Kriege kleiner Fraktionen",
+  "Small wars between minor factions the game's own records name as enemies, fast and off screen: the Reavers, Skeleton Bandits, Crab Raiders and Skin Bandits in the south-east, and Deadcat and the Cannibal Hunters against the Cannibals in the north. Camps change hands, a faction's home is never taken (a test: off by default).": "Kleine Kriege zwischen kleinen Fraktionen, die in den Daten des Spiels selbst als Feinde stehen, schnell und abseits des Bildschirms: Reavers, Skelettbanditen, Krabbenräuber und Hautbanditen im Südosten sowie Deadcat und die Kannibalenjäger gegen die Kannibalen im Norden. Lager wechseln den Besitzer, die Heimat einer Fraktion wird nie eingenommen (ein Test: standardmäßig aus)."
 }
