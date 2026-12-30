@@ -33,11 +33,6 @@ public sealed class TownWatch
         foreach (var (key, now) in towns) _seen[key] = now;
     }
 
-    /// <summary>
-    /// Compares the towns with what was seen last and applies each change to <paramref name="w"/>: the place's holder becomes the new
-    /// version's faction (nobody when that faction is not in the world and <paramref name="onFaction"/> does not add it), its bands that
-    /// are not the new holder's leave for home or the nearest place of theirs, and the news says it. Returns the places that changed.
-    /// </summary>
     /// <summary>Zero-allocation site poll over <paramref name="data"/>.Sites returning the number of places that changed hands.</summary>
     internal int PollSites(World w, PopulationData data, IRelations rel, Dictionary<string, string?>? nestCache = null, Func<string, Place, int>? onFaction = null)
     {
@@ -58,6 +53,11 @@ public sealed class TownWatch
         return changed;
     }
 
+    /// <summary>
+    /// Compares the towns with what was seen last and applies each change to <paramref name="w"/>: the place's holder becomes the new
+    /// version's faction (nobody when that faction is not in the world and <paramref name="onFaction"/> does not add it), its bands that
+    /// are not the new holder's leave for home or the nearest place of theirs, and the news says it. Returns the places that changed.
+    /// </summary>
     public List<int> Poll(World w, IEnumerable<(string Key, TownVersion Now)> towns, IRelations rel, Func<string, Place, int>? onFaction = null)
     {
         var changed = new List<int>();

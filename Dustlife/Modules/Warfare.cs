@@ -1637,6 +1637,7 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
         {
             var b = _settledBandsBuf[i];
             if (b.Pos.X > maxX) break;
+            if (!b.Alive || b.State != BandState.Settled) continue;
             if (System.Numerics.Vector2.DistanceSquared(b.Pos, pos) < radiusSq) _hereBuf.Add(b);
         }
     }

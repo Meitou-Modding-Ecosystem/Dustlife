@@ -38,18 +38,29 @@ public sealed class SupplyLinesLink(Func<Type?>? find = null) : IEconomySource
             if (now < _nextTryMs) return false;
             _nextTryMs = now + RetryCooldownMs;
         }
-        Type? t;
-        try { t = _find(); }
-        catch (Exception) { return false; }
-        if (t == null) return false;
-        if (t.GetField("Version", BindingFlags.Public | BindingFlags.Static)?.GetValue(null) is not int v || v < 1) return false;
-        _active = t.GetProperty("Active", BindingFlags.Public | BindingFlags.Static)?.GetMethod?.CreateDelegate<Func<bool>>();
-        _enabled = t.GetProperty("Enabled", BindingFlags.Public | BindingFlags.Static)?.GetMethod?.CreateDelegate<Func<bool>>();   // 0.12.0; older ones only say Active
-        _stock = t.GetMethod("Stock", BindingFlags.Public | BindingFlags.Static, [typeof(string), typeof(string)])?.CreateDelegate<Func<string, string, double>>();
-        _tryConsume = t.GetMethod("TryConsume", BindingFlags.Public | BindingFlags.Static, [typeof(string), typeof(string), typeof(double), typeof(string)])?.CreateDelegate<Func<string, string, double, string, bool>>();
-        _foodDays = t.GetMethod("FoodDays", BindingFlags.Public | BindingFlags.Static, [typeof(string)])?.CreateDelegate<Func<string, double>>();   // EconomyApi 8 (0.16.0); null on older ones
-        _bound = _active != null && _stock != null && _tryConsume != null;
-        return _bound;
+        try
+        {
+            Type? t = _find();
+            if (t == null) return false;
+            if (t.GetField("Version", BindingFlags.Public | BindingFlags.Static)?.GetValue(null) is not int v || v < 1) return false;
+            _active = t.GetProperty("Active", BindingFlags.Public | BindingFlags.Static)?.GetMethod?.CreateDelegate<Func<bool>>();
+            _enabled = t.GetProperty("Enabled", BindingFlags.Public | BindingFlags.Static)?.GetMethod?.CreateDelegate<Func<bool>>();   // 0.12.0; older ones only say Active
+            _stock = t.GetMethod("Stock", BindingFlags.Public | BindingFlags.Static, [typeof(string), typeof(string)])?.CreateDelegate<Func<string, string, double>>();
+            _tryConsume = t.GetMethod("TryConsume", BindingFlags.Public | BindingFlags.Static, [typeof(string), typeof(string), typeof(double), typeof(string)])?.CreateDelegate<Func<string, string, double, string, bool>>();
+            _foodDays = t.GetMethod("FoodDays", BindingFlags.Public | BindingFlags.Static, [typeof(string)])?.CreateDelegate<Func<string, double>>();   // EconomyApi 8 (0.16.0); null on older ones
+            _bound = _active != null && _stock != null && _tryConsume != null;
+            return _bound;
+        }
+        catch (Exception)
+        {
+            _active = null;
+            _enabled = null;
+            _stock = null;
+            _tryConsume = null;
+            _foodDays = null;
+            _bound = false;
+            return false;
+        }
     }
 
     string CachedNodeId(string key)
