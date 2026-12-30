@@ -99,7 +99,9 @@ public sealed partial class DustlifeSystem
         bool sells = sale.Kind == TradeSaleKind.WindowSell;
         var shop = sells ? sale.Buyer : sale.Seller;
         var customer = sells ? sale.Seller : sale.Buyer;
-        int site = shop.Squad >= 0 && world.Squads.Find(shop.Squad) is { Town: >= 0 } sq ? sq.Town
+        var sq = shop.Squad >= 0 ? world.Squads.Find(shop.Squad) : null;
+        if (IsPlayerShop(_clanSet, shop.Faction, sq?.Faction)) return;
+        int site = sq is { Town: >= 0 } ? sq.Town
             : world.Characters.TryResolveNext(customer.Character, out int slot) ? data.TownAt(world.Characters.Next[slot].Position) : -1;
         if (site < 0 || !_placeOfSite.TryGetValue(site, out int place)) return;
         // beside PZA's Supply Lines the town's food is its number alone (agreed with that session, 2026-12-28): a sale to the shop already
@@ -108,6 +110,10 @@ public sealed partial class DustlifeSystem
         double hours = war.Feed(w, place, (sells ? 1 : -1) * (double)sale.Units * Math.Max(1, food.Charges));
         if (hours != 0) _fedNow[place] = _fedNow.GetValueOrDefault(place) + hours;
     }
+
+    /// <summary>True when the shop belongs to a human player clan (e.g. a Fiefdom City Property merchant with Town == -1).</summary>
+    internal static bool IsPlayerShop(IReadOnlySet<int> clans, int shopFaction, int? shopSquadFaction) =>
+        clans.Contains(shopFaction) || (shopSquadFaction is { } f && clans.Contains(f));
 
     string PlansSummary() => WarModule is not { } war ? "" : FormattableString.Invariant(
         $"war plans: {war.Fired.PlansMade} made, {war.Fired.PlansMarched} marched, {war.Fired.PlansCalledOff} called off, {war.Fired.PlansRevealed} known to the player; {_orders?.LastStock.Holding ?? 0} of {_orders?.LastStock.Shops ?? 0} thief shops hold orders; siege supply: {war.Fired.ColumnsSent} columns sent, {war.Fired.ColumnsIn} arrived, {war.Fired.ColumnsLost} lost; food sold in {war.Fired.Fed} and bought in {war.Fired.BoughtOut} deals");

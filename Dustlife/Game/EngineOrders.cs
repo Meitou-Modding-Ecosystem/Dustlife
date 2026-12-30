@@ -91,6 +91,7 @@ public sealed class EngineOrders(Meitou.Simulation.World world, PopulationData d
         for (int s = 0; s < table.HighWater; s++)
         {
             if (!table.Next[s].Alive || table.Cold(s) is not { Inventory: { } inv } c || !clans.Contains(c.Faction)) continue;
+            if (GameSource.IsAutonomousSquad(world, c.SquadId)) continue;
             any |= TakeFrom(inv);
             foreach (var bag in inv.CarriedBags()) any |= TakeFrom(bag);
         }
@@ -111,7 +112,8 @@ public sealed class EngineOrders(Meitou.Simulation.World world, PopulationData d
     {
         var table = world.Characters;
         for (int s = 0; s < table.HighWater; s++)
-            if (table.Next[s].Alive && table.Cold(s) is { Inventory: { } inv } c && clans.Contains(c.Faction) && data.Items.Create(Record) is { } paper) return inv.Add(paper);
+            if (table.Next[s].Alive && table.Cold(s) is { Inventory: { } inv } c && clans.Contains(c.Faction)
+                && !GameSource.IsAutonomousSquad(world, c.SquadId) && data.Items.Create(Record) is { } paper) return inv.Add(paper);
         return false;
     }
 }

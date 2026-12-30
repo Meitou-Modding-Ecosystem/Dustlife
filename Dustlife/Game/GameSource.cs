@@ -365,8 +365,15 @@ public static class GameSource
             from is null ? null : PropCache.GetOrAdd((from.GetType(), name), static k => k.Type.GetProperty(k.Name))?.GetValue(from);
     }
 
+    /// <summary>True when the squad is autonomous or independent (e.g. Fiefdom town residents, guards, and City Property staff).</summary>
+    public static bool IsAutonomousSquad(Meitou.Simulation.World world, int squadId) =>
+        squadId >= 0 && world.Squads.Find(squadId) is { } sq && IsAutonomousFlags(sq.Autonomous, sq.Independent);
+
+    internal static bool IsAutonomousFlags(bool autonomous, bool independent) => autonomous || independent;
+
     /// <summary>
     /// Where the living characters of every player clan stand (X/Z), so bands come near each of them.
+    /// Autonomous/independent squads (such as Fiefdom town residents) are skipped so distant settlements do not act as active player rings.
     /// </summary>
     public static IEnumerable<Vector2> PlayerPositions(Meitou.Simulation.World world, IReadOnlySet<int> factions)
     {
@@ -374,6 +381,7 @@ public static class GameSource
         for (int s = 0; s < table.HighWater; s++)
         {
             if (!table.Next[s].Alive || table.Cold(s) is not { } c || !factions.Contains(c.Faction)) continue;
+            if (IsAutonomousSquad(world, c.SquadId)) continue;
             var p = table.Next[s].Position;
             yield return new Vector2(p.X, p.Z);
         }
