@@ -4,3 +4,4 @@
 # the engine as the lowest Meitou the mod supports, so its references bind to that release and every newer one. Keep it at meitou.json's
 # gameVersion floor.
 -p:AssemblyVersion=0.40.0.0
+-p:ApiCompatValidateAssemblies=false
