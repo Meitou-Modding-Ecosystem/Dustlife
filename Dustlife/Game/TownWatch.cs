@@ -1,5 +1,6 @@
 // Dustlife (A-Life for Kenshi) for Meitou. Author: PZA. Licence: GPLv3 or later.
 using Dustlife.Core;
+using Meitou.Simulation.Population;
 
 namespace Dustlife.Game;
 
@@ -37,6 +38,26 @@ public sealed class TownWatch
     /// version's faction (nobody when that faction is not in the world and <paramref name="onFaction"/> does not add it), its bands that
     /// are not the new holder's leave for home or the nearest place of theirs, and the news says it. Returns the places that changed.
     /// </summary>
+    /// <summary>Zero-allocation site poll over <paramref name="data"/>.Sites returning the number of places that changed hands.</summary>
+    internal int PollSites(World w, PopulationData data, IRelations rel, Dictionary<string, string?>? nestCache = null, Func<string, Place, int>? onFaction = null)
+    {
+        int changed = 0;
+        var sites = data.Sites;
+        for (int i = 0; i < sites.Count; i++)
+        {
+            var s = sites[i];
+            if (s.InstanceId.Length == 0) continue;
+            var now = new TownVersion(s.Replacement?.Id ?? "", GameSource.HolderOf(data, s, nestCache));
+            if (!_seen.TryGetValue(s.InstanceId, out var was)) { _seen[s.InstanceId] = now; continue; }
+            if (was == now) continue;
+            _seen[s.InstanceId] = now;
+            int id = w.FindPlace(s.InstanceId);
+            if (id >= 0 && Apply(w, w.Places[id], now, rel, onFaction)) changed++;
+        }
+
+        return changed;
+    }
+
     public List<int> Poll(World w, IEnumerable<(string Key, TownVersion Now)> towns, IRelations rel, Func<string, Place, int>? onFaction = null)
     {
         var changed = new List<int>();

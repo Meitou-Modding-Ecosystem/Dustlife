@@ -1,7 +1,7 @@
 // Dustlife (A-Life for Kenshi) for Meitou. Author: PZA. Licence: GPLv3 or later.
 using System.Collections.Concurrent;
+using System.Linq.Expressions;
 using System.Numerics;
-using System.Reflection;
 using Dustlife.Core;
 using Dustlife.Game.Vendor;
 using Dustlife.Modules;
@@ -271,8 +271,17 @@ public static class GameSource
     /// Whether the Swamp's order has broken: Shark stands as a version where another clan's boss has moved in (the game's own overrides, which
     /// take when Big Grim is gone), and not the last one, where no boss is left.
     /// </summary>
-    public static bool SwampHot(PopulationData data) =>
-        data.Sites.Any(s => s.Record.Name == "Shark" && s.Replacement is { } r && !r.Name.Contains("all ded", StringComparison.OrdinalIgnoreCase));
+    public static bool SwampHot(PopulationData data)
+    {
+        var sites = data.Sites;
+        for (int i = 0; i < sites.Count; i++)
+        {
+            var s = sites[i];
+            if (s.Record.Name == "Shark" && s.Replacement is { } r && !r.Name.Contains("all ded", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
 
     static string Key(string nodeId) => nodeId.StartsWith("town:", StringComparison.Ordinal) ? nodeId[5..] : nodeId;
 
@@ -347,7 +356,22 @@ public static class GameSource
         return map;
     }
 
-    static readonly ConcurrentDictionary<(Type Type, string Name), PropertyInfo?> PropCache = new();
+    static readonly ConcurrentDictionary<(Type Type, string Name), Func<object, object?>?> PropGetters = [];
+
+    static Func<object, object?>? BuildPropGetter((Type Type, string Name) key)
+    {
+        var prop = key.Type.GetProperty(key.Name);
+        if (prop?.GetMethod is null) return null;
+        var param = Expression.Parameter(typeof(object), "from");
+        return Expression.Lambda<Func<object, object?>>(
+            Expression.Convert(Expression.Property(Expression.Convert(param, key.Type), prop), typeof(object)), param).Compile();
+    }
+
+    static object? ReadCached(object? from, string name)
+    {
+        if (from is null) return null;
+        return PropGetters.GetOrAdd((from.GetType(), name), BuildPropGetter)?.Invoke(from);
+    }
 
     /// <summary>
     /// Every player clan's faction: the one player faction, plus each seat's on a Meitou that keeps a roster of players
@@ -355,14 +379,19 @@ public static class GameSource
     /// </summary>
     public static HashSet<int> PlayerFactions(object world, int player)
     {
-        HashSet<int> factions = [player];
-        if (Read(Read(world, "Players"), "Seats") is System.Collections.IEnumerable seats)
-            foreach (var seat in seats)
-                if (Read(Read(seat, "Faction"), "Index") is int index && index >= 0) factions.Add(index);
+        var factions = new HashSet<int>();
+        FillPlayerFactions(world, player, factions);
         return factions;
+    }
 
-        static object? Read(object? from, string name) =>
-            from is null ? null : PropCache.GetOrAdd((from.GetType(), name), static k => k.Type.GetProperty(k.Name))?.GetValue(from);
+    /// <summary>Populates <paramref name="into"/> with every player clan faction index using cached property getters.</summary>
+    public static void FillPlayerFactions(object world, int player, HashSet<int> into)
+    {
+        into.Clear();
+        into.Add(player);
+        if (ReadCached(ReadCached(world, "Players"), "Seats") is System.Collections.IEnumerable seats)
+            foreach (var seat in seats)
+                if (ReadCached(ReadCached(seat, "Faction"), "Index") is int index && index >= 0) into.Add(index);
     }
 
     /// <summary>
@@ -376,6 +405,19 @@ public static class GameSource
             if (!table.Next[s].Alive || table.Cold(s) is not { } c || !factions.Contains(c.Faction)) continue;
             var p = table.Next[s].Position;
             yield return new Vector2(p.X, p.Z);
+        }
+    }
+
+    /// <summary>Fills <paramref name="into"/> directly with player-clan character positions without iterator allocation.</summary>
+    public static void FillPlayerPositions(Meitou.Simulation.World world, HashSet<int> factions, List<Vector2> into)
+    {
+        into.Clear();
+        var table = world.Characters;
+        for (int s = 0; s < table.HighWater; s++)
+        {
+            if (!table.Next[s].Alive || table.Cold(s) is not { } c || !factions.Contains(c.Faction)) continue;
+            var p = table.Next[s].Position;
+            into.Add(new Vector2(p.X, p.Z));
         }
     }
 }
