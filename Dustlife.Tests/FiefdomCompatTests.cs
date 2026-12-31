@@ -1,5 +1,9 @@
 // Dustlife (A-Life for Kenshi) for Meitou: Fiefdom compatibility regression tests (Bugs 1.1, 1.3, 1.4). Author: PZA. Licence: GPLv3 or later.
+using System.Numerics;
 using Dustlife.Game;
+using Meitou.Simulation;
+using Meitou.Simulation.Factions;
+using Meitou.Simulation.Population;
 
 namespace Dustlife.Tests;
 
@@ -27,6 +31,30 @@ public sealed class FiefdomCompatTests
         Assert.True(GameSource.IsAutonomousFlags(autonomous: true, independent: false));
         Assert.True(GameSource.IsAutonomousFlags(autonomous: false, independent: true));
         Assert.True(GameSource.IsAutonomousFlags(autonomous: true, independent: true));
+
+        using var world = new Meitou.Simulation.World(new WorldSettings { Threads = 1 }, new OpenGroundWalkability((_, _) => 0f));
+        var activeSq = new Squad { Id = world.Squads.NextId(), TemplateId = "active", Faction = 1 };
+        var autoSq = new Squad { Id = world.Squads.NextId(), TemplateId = "residents", Faction = 1, Autonomous = true };
+        var indepSq = new Squad { Id = world.Squads.NextId(), TemplateId = "guards", Faction = 1, Independent = true };
+        world.Squads.Add(activeSq);
+        world.Squads.Add(autoSq);
+        world.Squads.Add(indepSq);
+
+        void Spawn(int squadId, float x, float z)
+        {
+            var hot = new CharacterHot { Alive = true, Position = new Vector3(x, 0f, z) };
+            var cold = new CharacterCold { Faction = 1, IsPlayer = true, SquadId = squadId };
+            world.Characters.Spawn(hot, cold, 0);
+        }
+
+        Spawn(activeSq.Id, 100f, 200f);
+        Spawn(autoSq.Id, 5000f, 6000f);
+        Spawn(indepSq.Id, 9000f, 8000f);
+
+        var into = new List<Vector2>();
+        GameSource.FillPlayerPositions(world, [1], into);
+        var pos = Assert.Single(into);
+        Assert.Equal(new Vector2(100f, 200f), pos);
     }
 
     [Fact]

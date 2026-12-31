@@ -70,6 +70,7 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
     long _lastSteer = long.MinValue / 2;
     int _summaryDay = -1;
     int _clans = 1;
+    readonly HashSet<int> _clansBuf = [];
     IReadOnlySet<int> _clanSet = new HashSet<int>();
     long _newsSeq;
     byte[]? _pendingSave;
@@ -159,7 +160,7 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
         if (pollTowns)
         {
             _townDirty = false;
-            _watch.Poll(_war, GameSource.Versions(data, _nestHolders), _rel, RegisterMidGameFaction);
+            _watch.PollSites(_war, data, _rel, _nestHolders, RegisterMidGameFaction);
             if (SwampState.Of(_war) is { } swamp && swamp.Set(_war, GameSource.SwampHot(data)))
                 log(swamp.Hot ? "the Swamp: Shark has a new boss, and the clans go to war over the turf" : "the Swamp: no boss is left in Shark, and the clans' war ends");
         }
@@ -167,15 +168,14 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
         if (pollTowns || !_playerSampled)
         {
             _playerSampled = true;
-            var clans = GameSource.PlayerFactions(world, data.Relations.PlayerFaction);
-            _clanSet = clans;
-            if (clans.Count != _clans)
+            GameSource.FillPlayerFactions(world, data.Relations.PlayerFaction, _clansBuf);
+            _clanSet = _clansBuf;
+            if (_clansBuf.Count != _clans)
             {
-                if (clans.Count > 1 || _clans > 1) log($"multiplayer: war bands now come near {clans.Count} player clans");
-                _clans = clans.Count;
+                if (_clansBuf.Count > 1 || _clans > 1) log($"multiplayer: war bands now come near {_clansBuf.Count} player clans");
+                _clans = _clansBuf.Count;
             }
-            _war.PlayerPos.Clear();
-            _war.PlayerPos.AddRange(GameSource.PlayerPositions(world, clans));
+            GameSource.FillPlayerPositions(world, _clansBuf, _war.PlayerPos);
         }
 
         FiefdomSync(world);

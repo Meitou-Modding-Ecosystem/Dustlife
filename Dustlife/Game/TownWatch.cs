@@ -1,5 +1,6 @@
 // Dustlife (A-Life for Kenshi) for Meitou. Author: PZA. Licence: GPLv3 or later.
 using Dustlife.Core;
+using Meitou.Simulation.Population;
 
 namespace Dustlife.Game;
 
@@ -30,6 +31,26 @@ public sealed class TownWatch
     {
         _seen.Clear();
         foreach (var (key, now) in towns) _seen[key] = now;
+    }
+
+    /// <summary>Zero-allocation site poll over <paramref name="data"/>.Sites returning the number of places that changed hands.</summary>
+    internal int PollSites(World w, PopulationData data, IRelations rel, Dictionary<string, string?>? nestCache = null, Func<string, Place, int>? onFaction = null)
+    {
+        int changed = 0;
+        var sites = data.Sites;
+        for (int i = 0; i < sites.Count; i++)
+        {
+            var s = sites[i];
+            if (s.InstanceId.Length == 0) continue;
+            var now = new TownVersion(s.Replacement?.Id ?? "", GameSource.HolderOf(data, s, nestCache));
+            if (!_seen.TryGetValue(s.InstanceId, out var was)) { _seen[s.InstanceId] = now; continue; }
+            if (was == now) continue;
+            _seen[s.InstanceId] = now;
+            int id = w.FindPlace(s.InstanceId);
+            if (id >= 0 && Apply(w, w.Places[id], now, rel, onFaction)) changed++;
+        }
+
+        return changed;
     }
 
     /// <summary>
