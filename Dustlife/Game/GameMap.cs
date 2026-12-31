@@ -90,13 +90,18 @@ public static class GameMap
 /// Hostility by the game's own relations: Dustlife's faction indices mapped to the game's, asked through the given lookups (so a war the
 /// player starts or ends reaches Dustlife at once).
 /// </summary>
-public sealed class GameRelations(int[] gameIndex, Func<int, int, bool> hostile, Func<int, bool> hostileToPlayer) : IRelations
+public sealed class GameRelations(IReadOnlyList<int> gameIndex, Func<int, int, bool> hostile, Func<int, bool> hostileToPlayer) : IRelations
 {
+    readonly List<int> _gameIndex = [.. gameIndex];
+
     /// <summary>The game's faction index of each Dustlife faction (-1: none).</summary>
-    public int[] GameIndex => gameIndex;
+    public IReadOnlyList<int> GameIndex => _gameIndex;
+
+    /// <summary>Appends the game's faction index for a faction added to <see cref="World.Factions"/> mid-game.</summary>
+    public void Add(int gameFactionIndex) => _gameIndex.Add(gameFactionIndex);
 
     public bool Hostile(int a, int b) =>
-        a >= 0 && b >= 0 && a < gameIndex.Length && b < gameIndex.Length && gameIndex[a] >= 0 && gameIndex[b] >= 0 && hostile(gameIndex[a], gameIndex[b]);
+        a >= 0 && b >= 0 && a < _gameIndex.Count && b < _gameIndex.Count && _gameIndex[a] >= 0 && _gameIndex[b] >= 0 && hostile(_gameIndex[a], _gameIndex[b]);
 
-    public bool HostileToPlayer(int faction) => faction >= 0 && faction < gameIndex.Length && gameIndex[faction] >= 0 && hostileToPlayer(gameIndex[faction]);
+    public bool HostileToPlayer(int faction) => faction >= 0 && faction < _gameIndex.Count && _gameIndex[faction] >= 0 && hostileToPlayer(_gameIndex[faction]);
 }

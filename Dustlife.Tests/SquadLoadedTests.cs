@@ -117,4 +117,18 @@ public sealed class SquadLoadedTests
         Assert.Contains(id, host.Held);
         Assert.Contains($"send {id}", host.Calls);
     }
+
+    [Fact]
+    public void KeepWalking_preserves_active_leg_until_near_end_or_goal_changes()
+    {
+        var goal = new Vector2(5000, 0);
+        // Mid-leg (800 units left to current move point): keep active path
+        Assert.True(EngineSquads.KeepWalking(new Vector2(400, 0), new Vector2(1200, 0), goal, within: 50));
+        // Approaching end of leg (200 units left, <= RenewWithin): issue next leg before stopping
+        Assert.False(EngineSquads.KeepWalking(new Vector2(1000, 0), new Vector2(1200, 0), goal, within: 50));
+        // Final leg straight to goal (within 50 of goal): keep walking even when close
+        Assert.True(EngineSquads.KeepWalking(new Vector2(4800, 0), new Vector2(5000, 0), goal, within: 50));
+        // Goal changed behind/away from current move point: redirect immediately
+        Assert.False(EngineSquads.KeepWalking(new Vector2(400, 0), new Vector2(1200, 0), new Vector2(-2000, 0), within: 50));
+    }
 }

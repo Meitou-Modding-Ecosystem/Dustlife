@@ -4,7 +4,8 @@
 // (same place kinds, resource points, caps, locked places, modules, speed), runs it hour by hour with no player near anything, and
 // reports what the reference's runs recorded, so the two can be compared on the same seeds.
 //   Usage: dotnet run -- --map <map.tsv> [--days 90] [--seed 1] [--runs 1] [--scenario stack|ease] [--tag NAME] [--out runs.csv] [--motives]
-//          [--edges <edges.tsv>] [--cutroads] [--hub] [--story <file>]  (the first run's war story, and story metrics for all)
+//          [--snapshots <file>]  (the first run's map, one JSON line a day: tools/make_cover.py draws the Workshop cover from it)
+//          [--edges <edges.tsv>] [--cutroads] [--hub] [--plans] [--supply] [--story <file>]  (the first run's war story, and story metrics for all)
 // The map file (F / H / P / N lines: factions, hostile pairs, factions hostile to the player, places) is made from the game's data and
 // stays outside the repo.
 using System.Globalization;
@@ -19,8 +20,11 @@ const float bastRadius = Lore.BastRadius, ucWeakBelow = Lore.UcWeakBelow;
 
 string mapPath = "", scenario = "", tag = "", outCsv = "dustlife_balance_runs.csv";
 int days = 90, runs = 1;
-bool motives = false, cutRoads = false, hub = false;
-string storyPath = "";
+float reference = 0, swamp = 0, minor = 0;
+bool raidsOn = false, noFeeders = false;
+int swampFrom = 0;
+bool motives = false, cutRoads = false, hub = false, plans = false, supply = false;
+string storyPath = "", snapPath = "";
 string edgesPath = "";
 ulong seed = 1;
 for (int i = 0; i < args.Length; i++)
@@ -40,7 +44,16 @@ for (int i = 0; i < args.Length; i++)
         case "--edges": edgesPath = Next(); break;
         case "--cutroads": cutRoads = true; break;
         case "--hub": hub = true; break;
+        case "--swamp": swamp = float.Parse(Next(), CultureInfo.InvariantCulture); break;
+        case "--minor": minor = float.Parse(Next(), CultureInfo.InvariantCulture); break;
+        case "--swamp-from": swampFrom = int.Parse(Next(), CultureInfo.InvariantCulture); break;
+        case "--reference": reference = float.Parse(Next(), CultureInfo.InvariantCulture); break;
+        case "--plans": plans = true; break;
+        case "--raids": raidsOn = true; break;
+        case "--no-feeders": noFeeders = true; break;
+        case "--supply": supply = true; break;
         case "--story": storyPath = Next(); break;
+        case "--snapshots": snapPath = Next(); break;
         default: throw new ArgumentException($"unknown argument {a}");
     }
 }
@@ -71,6 +84,39 @@ Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
     $"  front still moving after day 60 in {results.Count(r => r.BastLastDay > 60)} of {runs} runs"));
 Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
     $"  Okran's Shield: Holy Nation power (last 30 days) {Mean(r => r.OsPowLate):0} | UC took it in {results.Count(r => r.UcOsTook > 0)} runs | Stack fell in {results.Count(r => r.StackFell > 0)} runs"));
+if (plans || supply)
+    Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+        $"  plans a run: {Mean(r => r.War.PlansMade):0.0} made, {Mean(r => r.War.PlansMarched):0.0} marched, {Mean(r => r.War.PlansCalledOff):0.0} called off | columns: {Mean(r => r.War.ColumnsSent):0.0} sent, {Mean(r => r.War.ColumnsIn):0.0} in, {Mean(r => r.War.ColumnsLost):0.0} lost, {Mean(r => r.War.ColumnsNoFood):0.0} no food, {Mean(r => r.War.ColumnsNoSource):0.0} no source"));
+Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+    $"  FIXES main war: captures days 1-30 {Mean(r => r.Fix[0]):0.0}, after {Mean(r => r.Fix[1]):0.0} (towns {Mean(r => r.Fix[2]):0.0}) | marches {Mean(r => r.Fix[3]):0.0} / {Mean(r => r.Fix[4]):0.0} | bands at the end {Mean(r => r.Fix[5]):0} ({Mean(r => r.Fix[6]):0} garrison, {Mean(r => r.Fix[5] - r.Fix[6]):0} in the field) | ready to fall {Mean(r => r.Fix[7]):0.0}, overrun {Mean(r => r.Fix[8]):0.0} | raids refused for room {Mean(r => r.Fix[9]):0.0} | places not with their first holder at the end {Mean(r => r.Fix[10]):0.0} | band sieges {Mean(r => r.Fix[15]):0.0}, given up {Mean(r => r.Fix[14]):0.0}, places starving {Mean(r => r.Fix[13]):0.0}, men starved {Mean(r => r.Fix[11]):0.0}, garrisons driven out {Mean(r => r.Fix[12]):0.0}, bands sent to hold {Mean(r => r.War.Reinforced):0.0}, sieges turned back at a held place {Mean(r => r.War.TurnedBack):0.0}, retaken within 10 days {Mean(r => r.Retaken):0.0} | Shek: took {Mean(r => r.SkTook):0.0} (farms and mines {Mean(r => r.SkTookRes):0.0}), first march on Stack day {Mean(r => r.SkStackDay):0}, feeder turns {Mean(r => r.War.FeedersFirst):0}"));
+if (raidsOn)
+{
+    Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+        $"  raids a run: {Mean(r => r.Raid[0]):0.0} sent, {Mean(r => r.Raid[1]):0.0} bands arrived, {Mean(r => r.Raid[2]):0.0} beat the defenders, {Mean(r => r.Raid[3]):0.0} broke off, {Mean(r => r.Raid[4]):0.0} prisoners freed | not sent: {Mean(r => r.Raid[5]):0.0} no target, {Mean(r => r.Raid[6]):0.0} still out | strays {Mean(r => r.Raid[7]):0.0} | places the raiders hold: start {Mean(r => r.Raid[8]):0.0}, end {Mean(r => r.Raid[9]):0.0}"));
+}
+{
+    Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+        $"  main war: Holy Nation places at the end {Mean(r => r.Raid[10]):0.0}, Shek {Mean(r => r.Raid[11]):0.0}, UC {Mean(r => r.Raid[12]):0.0}; bands lost a run: Holy Nation {Mean(r => r.Raid[13]):0.0}, Shek {Mean(r => r.Raid[14]):0.0}"));
+}
+
+if (minor > 0)
+    for (int ti = 0; ti < MinorTheatres.All.Length; ti++)
+    {
+        var t = MinorTheatres.All[ti];
+        int i = ti;
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"  {t.Name} (time scale {minor}): places taken {Mean(r => r.MinorTook[i][0]):0.0} / {Mean(r => r.MinorTook[i][1]):0.0} / {Mean(r => r.MinorTook[i][2]):0.0} (days 1-30/31-60/61-90), battles {Mean(r => r.MinorBattles[i]):0} a run, still moving after day 60 in {results.Count(r => r.MinorLastDay[i] > 60)} of {runs}"));
+        foreach (string k in t.Factions)
+        {
+            var held = results.Select(r => r.MinorHeld[i].GetValueOrDefault(k)).ToList();
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"    {k}: places at the end mean {held.Average():0.0}, least {held.Min()}, most {held.Max()}, wiped out in {held.Count(h => h == 0)} of {runs}, bands {Mean(r => r.MinorBands[i].GetValueOrDefault(k)):0.0}"));
+        }
+    }
+if (swamp > 0)
+    Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+        $"  the Swamp (time scale {swamp}, war from day {swampFrom}): places taken {Mean(r => r.SwampTook[0]):0.0} / {Mean(r => r.SwampTook[1]):0.0} / {Mean(r => r.SwampTook[2]):0.0} (days 1-30/31-60/61-90), battles {Mean(r => r.SwampBattles):0} a run, still moving after day 60 in {results.Count(r => r.SwampLastDay > 60)} of {runs}, gangs holding turf at the end {Mean(r => r.SwampHolders):0.0} of 6, gang bands at the end {Mean(r => r.SwampBands):0.0} | most turf at the end: {string.Join(", ", results.GroupBy(r => r.SwampTop).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}"))}"));
+Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  marches on held places {Mean(r => r.War.Invasions):0.0} a run, claims {Mean(r => r.War.Claims):0.0}, sieges given up {Mean(r => r.War.SiegesGivenUp):0.0}, overrun {Mean(r => r.War.Overrun):0.0}"));
 {
     // the story metrics (design section 12): medians over the runs that had any
     static double Med(IEnumerable<double> xs) { var v = xs.Where(x => !double.IsNaN(x)).OrderBy(x => x).ToList(); return v.Count == 0 ? double.NaN : v[v.Count / 2]; }
@@ -99,6 +145,8 @@ if (motives)
     Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  expansion targets passed over for no motive: {Mean(r => r.NoMotive):0} a run"));
 }
 
+Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+    $"  siege news per run: {Mean(r => r.SiegeEnds):0.0} ends told, {Mean(r => r.SiegeEndsEarly):0.0} of them while others still besieged | {Mean(r => r.SiegeEndsUntold):0.0} sieges ended with no news"));
 return;
 
 RunResult Run(ulong s)
@@ -106,30 +154,57 @@ RunResult Run(ulong s)
     var w = new World();
     w.Rng.State = s == 0 ? 1 : unchecked(s * 0x9E3779B97F4A7C15UL);
     w.Cfg.Speed = Lore.GameSpeed;
-    w.Cfg.WarlordsSurvive = true;                      // F1, as the game runs it
-    var rel = map.Build(w);
+    w.Cfg.WarlordsSurvive = reference <= 0;            // F1, as the game runs it
+    w.Cfg.ReferenceCombat = reference > 0;
+    IRelations rel = map.Build(w);
+    if (swamp > 0)
+    {
+        SwampTheatre.Apply(w);
+        rel = new SwampRelations(rel, w, () => w.Now >= swampFrom * 24.0);
+    }
+    if (minor > 0) foreach (var t in MinorTheatres.All) t.Apply(w);
     if (edgesPath.Length > 0) roadsMatched = RoadFile.Load(edgesPath, w);
-    var war = Lore.War(motives, hub);
+    var war = reference > 0 ? Lore.ReferenceWar(reference) : Lore.War(motives, hub, plans, supply);
+    if (swamp > 0) war.LeaveOut.Add((SwampTheatre.Center, SwampTheatre.Radius));
+    if (noFeeders) war.FeedersFirst = false;
     var economy = new Economy(Lore.Economy(cutRoads));
     w.AddModule(economy);                     // before Warfare: income counts before it spends
     w.AddModule(new Slavery());
     w.AddModule(new Fauna());
     var warfare = new Warfare(war);
     w.AddModule(warfare);
+    if (swamp > 0) w.AddModule(new Warfare(SwampTheatre.War(swamp)));
+    if (minor > 0) foreach (var t in MinorTheatres.All) w.AddModule(new Warfare(t.War(minor)));
+    Raids? raids = raidsOn ? new Raids(RaidRules.Config()) : null;
+    if (raids != null) w.AddModule(raids);
     w.StartNew();
     Scenario(w);
 
     var r = new RunResult { Seed = s };
+    int[] raiderIdx = [.. RaidRules.Config().Rules.Select(x => w.FindFaction(x.Faction)).Where(x => x >= 0)];
+    r.Raid[8] = w.Places.Count(p => raiderIdx.Contains(p.Owner));
     var story = new WarStory();
     int fHn = w.FindFaction(kHn), fUc = w.FindFaction(kUc), fSk = w.FindFaction(kShek), fSt = w.FindFaction(kSt), fTg = w.FindFaction(kTg);
     int[] owner0 = [.. w.Places.Select(p => p.Owner)];
     int[] lastHeld = [.. owner0];
     int os = w.Places.FindIndex(p => p.Name == "Okran's Shield");
     long lastSeq = 0;
+    var told = new HashSet<int>();                    // places the news last called besieged
+    var tookDay = new Dictionary<int, (int Day, int F)>();   // who took each place last, and when
     double clock = 0;
     var sw = System.Diagnostics.Stopwatch.StartNew();
+    using var snaps = snapPath.Length > 0 && s == firstSeed ? new StreamWriter(snapPath) : null;
     for (int day = 1; day <= days; day++)
     {
+        snaps?.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            day,
+            places = w.Places.Select(p => new { p.Name, X = p.Pos.X, Z = p.Pos.Y, Kind = p.Kind.ToString(), Owner = p.Owner < 0 ? "" : w.Factions[p.Owner].Key, First = owner0[p.Id] < 0 ? "" : w.Factions[owner0[p.Id]].Key }),
+            sieges = w.Bands.Where(b => b.Alive && b.State == BandState.Siege).Select(b => new { b.Target, Faction = w.Factions[b.Faction].Key }).Distinct(),
+            marches = w.Bands.Where(b => b.Alive && b.State == BandState.Moving && b.Target >= 0 && b.Role is BandRole.Invader or BandRole.Traveller)
+                .Select(b => new { Role = b.Role.ToString(), Faction = w.Factions[b.Faction].Key, X = b.Pos.X, Z = b.Pos.Y, b.Target, b.Home }),
+            plans = warfare.OpenPlans(w).Select(p => new { p.From, p.Target, Faction = w.Factions[p.Faction].Key }),
+        }));
         for (int h = 0; h < 24; h++)
         {
             clock += 1;
@@ -139,7 +214,35 @@ RunResult Run(ulong s)
             {
                 if (e.Seq <= lastSeq) continue;
                 lastSeq = e.Seq;
+                // sieges as the news tells them: every one begun should end once, and "over" only when nobody besieges the place any more
+                if (e.Type == EventType.SiegeBegan) told.Add(e.Place);
+                if (e.Type == EventType.Capture || e.Key == "overrun") told.Remove(e.Place);   // it fell
+                if (e.Key is "siege_end" or "siege_broken")
+                {
+                    r.SiegeEnds++;
+                    if (w.BesiegedPlaces().Contains(e.Place)) r.SiegeEndsEarly++;
+                    told.Remove(e.Place);
+                }
                 if (w.PlaceById(e.Place) is not { } n) continue;
+                bool Big(int f) => f >= 0 && war.FactionKeys.Contains(w.Factions[f].Key);
+                if (e.Type == EventType.Capture && e.A >= 0) { if (tookDay.TryGetValue(n.Id, out var was) && was.F != e.A && day - was.Day <= 10) r.Retaken++; tookDay[n.Id] = (day, e.A); }
+                if (e.Type == EventType.Capture && e.A == fSk) { r.SkTook++; if (n.Kind == PlaceKind.Resource) r.SkTookRes++; }
+                if (e.Type == EventType.Invasion && e.Key == "march" && e.A == fSk && n.Name == "Stack" && r.SkStackDay == 0) r.SkStackDay = day;
+                if (e.Type == EventType.Capture && Big(e.A)) { r.Fix[day <= 30 ? 0 : 1]++; if (n.Kind == PlaceKind.Base) r.Fix[2]++; }
+                if (e.Type == EventType.Invasion && e.Key == "march" && Big(e.A)) r.Fix[day <= 30 ? 3 : 4]++;
+                if (swamp > 0 && Vector2.Distance(n.Pos, SwampTheatre.Center) <= SwampTheatre.Radius)
+                {
+                    if (e.Type == EventType.Capture) { r.SwampTook[Math.Min(2, (day - 1) / 30)]++; r.SwampLastDay = day; }
+                    if (e.Type == EventType.Battle) r.SwampBattles++;
+                }
+                if (minor > 0)
+                    for (int ti = 0; ti < MinorTheatres.All.Length; ti++)
+                    {
+                        var t = MinorTheatres.All[ti];
+                        if (!t.Holds(n.Pos) || (e.A >= 0 && !t.Factions.Contains(w.Factions[e.A].Key))) continue;
+                        if (e.Type == EventType.Capture) { r.MinorTook[ti][Math.Min(2, (day - 1) / 30)]++; r.MinorLastDay[ti] = day; }
+                        if (e.Type == EventType.Battle) r.MinorBattles[ti]++;
+                    }
                 // falsifiers, measured from what happened, not from the rule's own code; "took a UC place" = the UC held it last
                 int prevHeld = e.B >= 0 ? e.B : lastHeld[n.Id];
                 bool onBast = Vector2.Distance(n.Pos, bastCenter) <= bastRadius;
@@ -163,8 +266,12 @@ RunResult Run(ulong s)
                     // as the reference counts them: Blister Hill; anything but Okran's Shield outside Bast; and, unless it is a Bast border
                     // invasion, a place the Holy Nation held strongly
                     if (n.Name == "Blister Hill") Fals(w, e, day);
-                    if (n.Name != "Okran's Shield" && !onBast) Fals(w, e, day);
-                    if (n.Name != "Okran's Shield" && onBast) { }
+                    // since 0.14.1 the farms and mines that supply Okran's Shield are fair game too (the two nearest within 30,000: FeedersFirst)
+                    bool feedsShield = w.Places.Find(x => x.Name == "Okran's Shield") is { } shield && n.Kind == PlaceKind.Resource
+                        && w.Places.Where(x => x.Kind == PlaceKind.Resource && x.Id != shield.Id && Vector2.Distance(x.Pos, shield.Pos) <= war.FeederRange)
+                            .OrderBy(x => Vector2.DistanceSquared(x.Pos, shield.Pos)).ThenBy(x => x.Id).Take(war.FeederCount).Any(x => x.Id == n.Id);
+                    if (n.Name != "Okran's Shield" && !onBast && !feedsShield) Fals(w, e, day);
+                    if ((n.Name != "Okran's Shield" && onBast) || feedsShield) { }
                     else if (n.Owner == fHn && w.SettledPower(n.Id, fHn) >= ucWeakBelow) Fals(w, e, day);
                 }
 
@@ -173,6 +280,8 @@ RunResult Run(ulong s)
                 if (n.Name == "Stack" && e.A == fSk && e.Type == EventType.Capture && r.StackFell == 0) r.StackFell = day;
             }
 
+            var besieged = w.BesiegedPlaces();
+            foreach (int id in told.Where(id => !besieged.Contains(id)).ToList()) { told.Remove(id); r.SiegeEndsUntold++; }
             foreach (var p in w.Places) if (p.Owner >= 0) lastHeld[p.Id] = p.Owner;
         }
 
@@ -208,7 +317,50 @@ RunResult Run(ulong s)
     r.NoMotive = warfare.Fired.NoMotive;
     r.CutHours = economy.CutHours;
     r.RaidParties = warfare.Fired.RaidParties;
+    r.War = warfare.Fired;
     if (w.Roads != null) (r.Cutters, r.BandBlocks) = (w.Roads.CuttersFound, w.Roads.BlockedByBand);
+    if (swamp > 0)
+    {
+        var turf = w.Places.Where(p => Vector2.Distance(p.Pos, SwampTheatre.Center) <= SwampTheatre.Radius && SwampTheatre.Turf.Any(t => t.Place == p.Name)).ToList();
+        var by = turf.Where(p => p.Owner >= 0).GroupBy(p => p.Owner).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).ToList();
+        r.SwampHolders = by.Count;
+        r.SwampTop = by.Count == 0 ? "nobody" : $"{w.Factions[by[0].Key].Name} x{by[0].Count()}";
+        r.SwampBands = w.Bands.Count(b => b.Alive && b.Owner == SwampTheatre.Name);
+    }
+
+    if (minor > 0)
+        for (int ti = 0; ti < MinorTheatres.All.Length; ti++)
+        {
+            var t = MinorTheatres.All[ti];
+            foreach (string k in t.Factions)
+            {
+                int f = w.FindFaction(k);
+                r.MinorHeld[ti][k] = f < 0 ? 0 : w.Places.Count(p => p.Owner == f && t.Holds(p.Pos));
+                r.MinorBands[ti][k] = f < 0 ? 0 : w.Bands.Count(b => b.Alive && b.Faction == f && b.Owner == t.Name);
+            }
+        }
+
+    r.Fix[5] = w.Bands.Count(b => b.Alive);
+    r.Fix[6] = w.Bands.Count(b => b.Alive && b.Role == BandRole.Garrison);
+    r.Fix[7] = warfare.Fired.ReadyToFall;
+    r.Fix[8] = warfare.Fired.Overrun;
+    r.Fix[9] = raids?.NoRoom ?? 0;
+    r.Fix[11] = warfare.Fired.Starved;
+    r.Fix[12] = warfare.Fired.DrivenOut;
+    r.Fix[13] = warfare.Fired.Starving;
+    r.Fix[14] = warfare.Fired.SiegesGivenUp;
+    r.Fix[15] = warfare.Fired.Sieges;
+    r.Fix[10] = w.Places.Count(p => p.Owner >= 0 && p.Owner != p.OrigOwner);
+    if (raids != null)
+        (r.Raid[0], r.Raid[1], r.Raid[2], r.Raid[3], r.Raid[4], r.Raid[5], r.Raid[6], r.Raid[7]) =
+            (raids.Sent, raids.Arrived, raids.Sacked, raids.Left, raids.Freed, raids.NoTarget, raids.StillOut, raids.Strays);
+    r.Raid[9] = w.Places.Count(p => raiderIdx.Contains(p.Owner));
+    int Fx(string key) => w.FindFaction(key);
+    r.Raid[10] = w.Places.Count(p => p.Owner == Fx(Lore.HolyNation));
+    r.Raid[11] = w.Places.Count(p => p.Owner == Fx(Lore.Shek));
+    r.Raid[12] = w.Places.Count(p => p.Owner == Fx(Lore.UnitedCities));
+    r.Raid[13] = Fx(Lore.HolyNation) >= 0 ? w.Factions[Fx(Lore.HolyNation)].Lost : 0;
+    r.Raid[14] = Fx(Lore.Shek) >= 0 ? w.Factions[Fx(Lore.Shek)].Lost : 0;
     return r;
 
     // a lore check that failed: counted, and with DL_FALSIFIERS=1 printed with the event behind it
@@ -253,7 +405,17 @@ void Scenario(World w)
 
 sealed class RunResult
 {
+    public int SiegeEnds, SiegeEndsEarly, SiegeEndsUntold;
     public ulong Seed;
+    public int[] SwampTook = new int[3];
+    public double[] Raid = new double[16];
+    public double[] Fix = new double[16];
+    public int Retaken, SkTook, SkTookRes, SkStackDay;
+    public int[][] MinorTook = [new int[3], new int[3], new int[3], new int[3]];
+    public int[] MinorLastDay = new int[4], MinorBattles = new int[4];
+    public Dictionary<string, int>[] MinorHeld = [[], [], [], []], MinorBands = [[], [], [], []];
+    public int SwampLastDay, SwampBattles, SwampHolders, SwampBands;
+    public string SwampTop = "";
     public (int Arcs, int Sieges, double SiegeDaysMedian, double FallShare, int Captures, int FlipBacks, double WarlordDaysMedian) Story;
     public int Exhaustions, Renewals;
     public (int Defender, int Third, int Fauna, int None) Broken;
@@ -271,6 +433,7 @@ sealed class RunResult
     /// <summary>The Hub circle (non-base places): takings by the Holy Nation and the Shek, the last day one changed hands; raid parties sent.</summary>
     public int HnHubTook, SkHubTook, HubLastDay;
     public long RaidParties;
+    public Warfare.Counts War = new();
     /// <summary>Places found cutting a faction's road home, and roads closed by a camped band (counted per supply check).</summary>
     public long Cutters, BandBlocks;
 }

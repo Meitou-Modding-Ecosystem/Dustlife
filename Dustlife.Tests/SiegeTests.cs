@@ -56,10 +56,36 @@ public sealed class SiegeTests
         var stack = s.W.Places[s.Stack];
         Assert.Equal(24.0 * 10 * 1 * 1.0, s.War.EnduranceHours(s.W, stack), 6);           // a base, no garrison, food not short (no economy)
         for (int k = 0; k < 2; k++) s.W.SpawnBand(s.Hn, s.Stack, BandRole.Garrison, Vector2.Zero, "warfare");
-        Assert.Equal(24.0 * 10 * 1.3, s.War.EnduranceHours(s.W, stack), 6);               // two bands: 1 + 0.15 * 2
+        Assert.Equal(24.0 * 10 * 1.16, s.War.EnduranceHours(s.W, stack), 4);              // two bands: 1 + 0.08 * 2 (0.15 until 0.14.0)
         var b = Besiege(s, 0.5f);
-        Assert.Equal(24.0 * (3 + 7 * 0.5), s.War.PatienceHours(s.W, b), 6);
-        Assert.Equal(s.W.Now + 24.0 * (3 + 7 * 0.5), b.StayUntil, 6);
+        Assert.Equal(24.0 * (6 + 10 * 0.5), s.War.PatienceHours(s.W, b), 6);                // 6 to 16 days (3 to 10 until 0.14.0)
+        Assert.Equal(s.W.Now + 24.0 * (6 + 10 * 0.5), b.StayUntil, 6);
+    }
+
+    [Fact]
+    public void Hunger_wears_a_starving_garrison_down_and_a_beaten_one_flees_a_place_ready_to_fall()
+    {
+        var s = NewSiege();
+        var guard = s.W.FindBand(s.W.SpawnBand(s.Hn, s.Stack, BandRole.Garrison, Vector2.Zero, "warfare"))!;
+        guard.Home = s.Stack;
+        int men = guard.Size;
+        var b = Besiege(s, 1f);                                                            // patience 16 days, endurance 10.8 days
+        Hours(s, 24 * 5);
+        Assert.Equal(1f, guard.Morale, 2);                                                 // not starving yet: whole
+        Hours(s, 24 * 5);
+        Assert.Equal(2, s.War.Ps[s.Stack].Phase);
+        Assert.True(guard.Morale < 0.5f, $"morale {guard.Morale}");                        // its heart sinks with the stores
+        Assert.True(guard.Size < men || !guard.Alive, "nobody starved");
+        Assert.True(s.War.Fired.Starved > 0);
+
+        s.War.Ps[s.Stack].Phase = 3;                                                       // ready to fall: a beaten garrison has no walls left
+        if (guard.Alive)
+        {
+            int other = s.W.AddPlace("holyfarm", "Holy Farm", new Vector2(9000, 0), PlaceKind.Resource, 2, s.Hn);
+            s.War.OnFightEnd(s.W, b, guard, s.Rel);
+            Assert.Equal(other, guard.Home);
+            Assert.Equal(1, s.War.Fired.DrivenOut);
+        }
     }
 
     [Fact]

@@ -35,15 +35,36 @@ public sealed class EconomyConfig
     public List<EconomyProfile> Profiles = [];
 }
 
+/// <summary>Optional external per-place economy (PZA's Supply Lines via <c>EconomyApi</c>; design section 6).</summary>
+public interface IEconomySource
+{
+    bool Active { get; }
+    double Stock(string node, string good);
+    bool TryConsume(string node, string good, double amount, string reason);
+    /// <summary>
+    /// Days of food left at a place, as Supply Lines counts them (EconomyApi 8: a besieged town cannot forage and eats more); below 0 =
+    /// unknown (nobody eats there, the place is asleep, an older Supply Lines). Supply Lines owns this number: never worked out here.
+    /// </summary>
+    double FoodDays(string node) => -1;
+}
+
 /// <summary>
 /// Supply for the war, ported from the reference: every place a faction holds produces food and arms each day by its kind (a besieged
 /// place produces nothing); a bloc pools its stock; every living band eats; a pool that runs dry loses men to desertion, field bands first
 /// and settled garrisons last; Warfare raises a band only when the pool can feed it for a few days and arm it. Deterministic: no
-/// randomness. Caravans and per-place stock come with Logistics Core.
+/// randomness. When <see cref="External"/> (PZA's Supply Lines) is active, bloc pools read its per-place stocks and raises draw via TryConsume.
 /// </summary>
 public sealed class Economy(EconomyConfig cfg) : IModule, ISavedModule
 {
     public EconomyConfig Cfg { get; } = cfg;
+    /// <summary>Optional Supply Lines takeover source; null or inactive falls back to Dustlife's built-in bloc pools.</summary>
+    public IEconomySource? External { get; set; }
+    /// <summary>Count of band raises paid from <see cref="External"/>.</summary>
+    public long ExternalRaises { get; private set; }
+    /// <summary>Raises whose cost Supply Lines' towns could not pay in full, and the arms and food left unpaid in all.</summary>
+    public long ExternalShort { get; private set; }
+    public double ExternalShortArms { get; private set; }
+    public double ExternalShortFood { get; private set; }
     /// <summary>Stock by faction index; a pool holds the stock, its members' entries stay 0.</summary>
     public List<float> Food { get; } = [];
     public List<float> Arms { get; } = [];
@@ -162,16 +183,84 @@ public sealed class Economy(EconomyConfig cfg) : IModule, ISavedModule
     }
 
     /// <summary>
-    /// Pays for a raised band: its arms and its first day's rations.
+    /// Pays for a raised band: its arms and its first day's rations. When <see cref="External"/> is active, draws from Supply Lines' per-place stock.
     /// </summary>
-    public void PayRaise(World w, int faction, int men)
+    public void PayRaise(World w, int faction, int men, int homePlace = -1)
     {
         int p = PoolOf(w, faction);
         if (p < 0 || p >= Food.Count || men <= 0) return;
-        Arms[p] = Math.Max(0, Arms[p] - men * Cfg.ArmsPerMan);
-        Food[p] = Math.Max(0, Food[p] - men * Cfg.FoodPerMan);
-        Upkeep[p] += men * Cfg.FoodPerMan;
+        float armsCost = men * Cfg.ArmsPerMan;
+        float foodCost = men * Cfg.FoodPerMan;
+
+        if (External is { Active: true } ext)
+        {
+            // CanRaise counted the stock of every supplied town of the bloc, so the cost is taken across them too, the band's home first.
+            // Before, only the home was asked: when it alone could not pay, nothing was taken and the band was raised for free.
+            // a besieged town pays last: since Supply Lines 0.16.0 nothing holds two days of its food back
+            var towns = PoolPlaces(w, p).OrderBy(pl => w.Besieged(pl.Id) ? 1 : 0).ThenBy(pl => pl.Id == homePlace ? 0 : 1).ThenBy(pl => pl.Id).ToList();
+            float armsLeft = TakeAcross(ext, towns, "arms", armsCost), foodLeft = TakeAcross(ext, towns, "food", foodCost);
+            if (armsLeft < armsCost || foodLeft < foodCost) ExternalRaises++;
+            if (armsLeft > 0.01f || foodLeft > 0.01f)
+            {
+                ExternalShort++;                                   // counted: a raise Supply Lines' towns could not pay in full
+                ExternalShortArms += armsLeft;
+                ExternalShortFood += foodLeft;
+            }
+        }
+
+        Arms[p] = Math.Max(0, Arms[p] - armsCost);
+        Food[p] = Math.Max(0, Food[p] - foodCost);
+        Upkeep[p] += foodCost;
         Raised[faction]++;
+    }
+
+    /// <summary>Food lost on the road (a besieging army's supply column), from the pool's stores or Supply Lines' stock at its home.</summary>
+    public void LoseFood(World w, int faction, float food, int homePlace)
+    {
+        int p = PoolOf(w, faction);
+        if (p < 0 || p >= Food.Count || !(food > 0)) return;
+        if (External is { Active: true } ext && (w.PlaceById(homePlace)?.Key is { Length: > 0 } key ? key : FindPoolBaseKey(w, p)) is { } node)
+            ext.TryConsume(node, "food", food, "dustlife.column");
+        Food[p] = Math.Max(0, Food[p] - food);
+    }
+
+    /// <summary>
+    /// The places whose Supply Lines stock is a bloc's pool: held by a faction of the pool, not the player's, not locked, not a lair, with a
+    /// key, and (with cut roads on) still supplied. The same places the pool's totals are summed over each tick.
+    /// </summary>
+    IEnumerable<Place> PoolPlaces(World w, int pool)
+    {
+        foreach (var pl in w.Places)
+        {
+            if (pl.Owner < 0 || pl.Owner >= w.Factions.Count || pl.PlayerOwned || pl.Locked || pl.Kind == PlaceKind.Lair
+                || w.Factions[pl.Owner].Fauna || string.IsNullOrEmpty(pl.Key) || PoolOf(w, pl.Owner) != pool) continue;
+            if (Cuts(w) && !Supplied(w, pl.Owner)[pl.Id]) continue;
+            yield return pl;
+        }
+    }
+
+    /// <summary>Takes <paramref name="amount"/> of a good from the towns in order, each giving what it has; returns what could not be taken.</summary>
+    static float TakeAcross(IEconomySource ext, List<Place> towns, string good, float amount)
+    {
+        float left = amount;
+        foreach (var pl in towns)
+        {
+            if (left <= 0.01f) break;
+            double has = ext.Stock(pl.Key, good);
+            if (!double.IsFinite(has) || has <= 0) continue;
+            float take = (float)Math.Min(left, has);
+            if (ext.TryConsume(pl.Key, good, take, "dustlife.raise")) left -= take;
+        }
+
+        return Math.Max(0, left);
+    }
+
+    string? FindPoolBaseKey(World w, int pool)
+    {
+        foreach (var pl in w.Places)
+            if (pl.Owner >= 0 && PoolOf(w, pl.Owner) == pool && pl.Kind == PlaceKind.Base && !string.IsNullOrEmpty(pl.Key))
+                return pl.Key;
+        return null;
     }
 
     /// <summary>
@@ -262,6 +351,26 @@ public sealed class Economy(EconomyConfig cfg) : IModule, ISavedModule
         _rel = rel;
         Rates(w, dt);
         if (dt <= 0) return;
+
+        // Supply Lines takeover: bloc pools mirror the sum of Supply Lines' per-place stock over each bloc's supplied places.
+        if (External is { Active: true } ext)
+        {
+            for (int p = 0; p < w.Factions.Count; p++)
+                if (PoolOf(w, p) == p) { Food[p] = 0; Arms[p] = 0; }
+            foreach (var pl in w.Places)
+            {
+                if (pl.Owner < 0 || pl.Owner >= w.Factions.Count || pl.PlayerOwned || pl.Locked || pl.Kind == PlaceKind.Lair
+                    || w.Factions[pl.Owner].Fauna || string.IsNullOrEmpty(pl.Key)) continue;
+                if (Cuts(w) && !Supplied(w, pl.Owner)[pl.Id]) continue;
+                int pool = PoolOf(w, pl.Owner);
+                double f = ext.Stock(pl.Key, "food");
+                double a = ext.Stock(pl.Key, "arms");
+                if (double.IsFinite(f) && f > 0) Food[pool] += (float)f;
+                if (double.IsFinite(a) && a > 0) Arms[pool] += (float)a;
+            }
+            return;
+        }
+
         float day = dt / 24.0f;
         for (int p = 0; p < w.Factions.Count; p++)
         {

@@ -53,15 +53,38 @@ public static class Lore
     public const float GameSpeed = 4909;
 
     /// <summary>
-    /// The war's settings. <paramref name="motives"/> adds the motive rules (off: the reference's targets).
+    /// The war's settings. <paramref name="motives"/> adds the motive rules (off: the reference's targets), <paramref name="plans"/>
+    /// the days of planning before an attack, <paramref name="supply"/> the sieges' supply columns and food.
     /// </summary>
-    public static WarfareConfig War(bool motives, bool hub = false)
+    public static WarfareConfig War(bool motives, bool hub = false, bool plans = false, bool supply = false)
     {
         var cfg = BaseWar(motives);
+        if (plans) (cfg.PlanDaysMin, cfg.PlanDaysMax) = (2, 4);
+        cfg.SiegeSupply = supply;
         if (!hub) return cfg;
         cfg.Doctrines.First(d => d.Faction == Shek).Fronts.Add(HubFront(HolyNation));
         cfg.Doctrines.First(d => d.Faction == HolyNation).Fronts.Add(HubFront(Shek));
         return cfg;
+    }
+
+    /// <summary>
+    /// The war by the reference's rules alone (Anomaly's Warfare, as the private research has them): every faction that holds a place fights,
+    /// targets by the reference's score, no motives, doctrines, sieges with endurance, truces, plans, supply columns, economy cost, hold after
+    /// a taking or claims. Its timers are the reference's own, in game hours, times <paramref name="timeScale"/> (1 = as written for the
+    /// reference's small maps; Kenshi's distances are far longer). The reference's bugs are not copied.
+    /// </summary>
+    public static WarfareConfig ReferenceWar(float timeScale = 1)
+    {
+        float t = Math.Max(0.01f, timeScale);
+        return new()
+        {
+            DefenseHoursMin = 0.25f * t, DefenseHoursMax = 1.5f * t,           // 15 to 90 minutes
+            PatrolHoursMin = 1 * t, PatrolHoursMax = 4 * t,                    // 60 to 240
+            TargetHoursMin = 1 / 60f * t, TargetHoursMax = 9 / 60f * t,        // 1 to 9
+            DepartHoursMin = 5 / 60f * t, DepartHoursMax = 0.5f * t,           // 5 to 30
+            ResurgenceHoursMin = 0.5f * t, ResurgenceHoursMax = 2 * t,         // 30 to 120
+            PatrolRestMin = 1 * t, PatrolRestMax = 4 * t,                      // 60 to 240
+        };
     }
 
     static WarfareConfig BaseWar(bool motives) => new()
@@ -69,6 +92,8 @@ public static class Lore
         // the reference's lore set-up also keeps an unguarded place with its holder until it is besieged undefended (claimsHold)
         FactionKeys = [HolyNation, UnitedCities, Shek, SlaveTraders, TradersGuild], MusterPatienceHours = 72, UseEconomy = true, ClaimsHold = true,
         Doctrines = Doctrines(), Motives = motives ? new MotiveConfig() : null,
+        FeedersFirst = true,                                                  // farms and mines before the town they feed
+        CapShare = 0.6f, BudgetIsShare = true, GarrisonShare = 0.7f,          // room under the band cap for the field (100-day run, 2026-12-27)
         Sieges = true, HoldHours = 7 * 24, Rhythm = true,                     // F1 (director-broker design, Part 4 checks)
     };
 

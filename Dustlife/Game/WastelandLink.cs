@@ -39,7 +39,8 @@ public sealed class WastelandLink(Func<Type?>? find = null)
     static Type? FindTwr() => AppDomain.CurrentDomain.GetAssemblies()
         .FirstOrDefault(a => a.GetName().Name == "LivingWastelandMeitou")?.GetType("LivingWasteland.MeitouMod.WastelandApi");
 
-    bool Bind()
+    /// <summary>Looks for TWR's API (also called by <see cref="LateBind"/> on its own clock, news or not).</summary>
+    public bool Bind()
     {
         if (_bound) return true;
         Type? t;
@@ -64,7 +65,8 @@ public sealed class WastelandLink(Func<Type?>? find = null)
         return e.Type switch
         {
             EventType.Capture when e.B >= 0 && e.Key.StartsWith("took", StringComparison.Ordinal) => ("town-fell", "", weight),
-            EventType.Rout when e.Key == "siege_end" => ("siege-broken", "", 55),
+            EventType.Rout when e.Key is "siege_end" or "siege_broken" && !w.Besieged(e.Place) =>   // not while another faction still besieges it
+                ("siege-broken", "", 55),
             EventType.SiegeBegan => ("siege-began", "", e.Importance >= 2 ? 60 : 45),   // TWR has its own line for it
             EventType.Invasion when e.Key is "march" or "raid" => ("war-" + e.Key, w.Say(e), weight),
             _ => null,

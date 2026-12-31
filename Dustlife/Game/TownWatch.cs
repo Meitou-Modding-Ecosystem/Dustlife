@@ -1,5 +1,6 @@
 // Dustlife (A-Life for Kenshi) for Meitou. Author: PZA. Licence: GPLv3 or later.
 using Dustlife.Core;
+using Meitou.Simulation.Population;
 
 namespace Dustlife.Game;
 
@@ -20,6 +21,8 @@ public sealed class TownWatch
 
     /// <summary>Switches seen and applied (a rule that never fires is a failed test).</summary>
     public long Switches { get; private set; }
+    /// <summary>Switches whose new version keeps the same holder: counted, nothing changes hands (Shark's clan versions).</summary>
+    public long SameHolder { get; private set; }
 
     /// <summary>
     /// Remembers the towns as they are, without acting (a new world, or a loaded one: its save already holds who holds what).
@@ -30,12 +33,32 @@ public sealed class TownWatch
         foreach (var (key, now) in towns) _seen[key] = now;
     }
 
+    /// <summary>Zero-allocation site poll over <paramref name="data"/>.Sites returning the number of places that changed hands.</summary>
+    internal int PollSites(World w, PopulationData data, IRelations rel, Dictionary<string, string?>? nestCache = null, Func<string, Place, int>? onFaction = null)
+    {
+        int changed = 0;
+        var sites = data.Sites;
+        for (int i = 0; i < sites.Count; i++)
+        {
+            var s = sites[i];
+            if (s.InstanceId.Length == 0) continue;
+            var now = new TownVersion(s.Replacement?.Id ?? "", GameSource.HolderOf(data, s, nestCache));
+            if (!_seen.TryGetValue(s.InstanceId, out var was)) { _seen[s.InstanceId] = now; continue; }
+            if (was == now) continue;
+            _seen[s.InstanceId] = now;
+            int id = w.FindPlace(s.InstanceId);
+            if (id >= 0 && Apply(w, w.Places[id], now, rel, onFaction)) changed++;
+        }
+
+        return changed;
+    }
+
     /// <summary>
     /// Compares the towns with what was seen last and applies each change to <paramref name="w"/>: the place's holder becomes the new
-    /// version's faction (nobody when that faction is not in the world), its bands that are not the new holder's leave for home or the
-    /// nearest place of theirs, and the news says it. Returns the places that changed.
+    /// version's faction (nobody when that faction is not in the world and <paramref name="onFaction"/> does not add it), its bands that
+    /// are not the new holder's leave for home or the nearest place of theirs, and the news says it. Returns the places that changed.
     /// </summary>
-    public List<int> Poll(World w, IEnumerable<(string Key, TownVersion Now)> towns, IRelations rel)
+    public List<int> Poll(World w, IEnumerable<(string Key, TownVersion Now)> towns, IRelations rel, Func<string, Place, int>? onFaction = null)
     {
         var changed = new List<int>();
         foreach (var (key, now) in towns)
@@ -45,18 +68,20 @@ public sealed class TownWatch
             _seen[key] = now;
             int id = w.FindPlace(key);
             if (id < 0) continue;
-            Apply(w, w.Places[id], now, rel);
-            changed.Add(id);
+            if (Apply(w, w.Places[id], now, rel, onFaction)) changed.Add(id);
         }
 
         return changed;
     }
 
-    void Apply(World w, Place p, TownVersion now, IRelations rel)
+    /// <summary>False when the new version keeps the same holder (Shark's clan versions are all held by the Swampers): the switch is
+    /// counted, and nothing changes hands, so no band is sent away and the news says nothing.</summary>
+    bool Apply(World w, Place p, TownVersion now, IRelations rel, Func<string, Place, int>? onFaction)
     {
         int from = p.Owner;
-        int to = now.Faction is null ? -1 : w.FindFaction(now.Faction);
+        int to = now.Faction is null ? -1 : onFaction != null ? onFaction(now.Faction, p) : w.FindFaction(now.Faction);
         Switches++;
+        if (to == from) { SameHolder++; return false; }
         p.Owner = to;
         foreach (var b in w.Bands)
         {
@@ -71,5 +96,6 @@ public sealed class TownWatch
         if (to >= 0) w.Emit(EventType.Capture, to, from, p.Id, p.Pos, 3, "town_changed", p.Name, w.Factions[to].Name, fromName);
         else w.Emit(EventType.Lost, -1, from, p.Id, p.Pos, 3, "town_emptied", p.Name, fromName);
         _ = rel;
+        return true;
     }
 }

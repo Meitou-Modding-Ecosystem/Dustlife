@@ -192,7 +192,9 @@ public sealed class WarfareTests
 
         Hours(s, 36);
 
-        Assert.Contains(s.W.Events, e => e.Key == "siege_end");
+        // the war sent five more bands meanwhile: the siege goes on, so its end is not told yet
+        Assert.True(s.W.Besieges(s.Sk, stack));
+        Assert.DoesNotContain(s.W.Events, e => e.Key is "siege_end" or "siege_broken");
         Assert.Equal(squin, band.Target);
         Assert.Equal(s.Hn, s.W.Places[stack].Owner);
         Assert.True(s.War.Fired.SiegesGivenUp > 0);
@@ -208,5 +210,21 @@ public sealed class WarfareTests
 
         Assert.False(s.War.Think(s.W, band, s.Rel));
         Assert.False(s.War.OnArrive(s.W, band, s.Rel));
+    }
+
+    [Fact]
+    public void Patrols_and_invasions_never_claim_dead_ruins()
+    {
+        var s = NewWar(cfg: new WarfareConfig { SeedGarrisons = false, PatrolHoursMin = 1, PatrolHoursMax = 1, ExpansionAggression = 1f });
+        int basePlace = s.W.AddPlace("uc_base", "Stoat", Vector2.Zero, PlaceKind.Base, 3, s.Hn);
+        int ruin = s.W.AddPlace("strange_den", "Strange Den", new Vector2(1500, 0), PlaceKind.Territory, 1, -1);
+        s.W.Places[ruin].Ruin = true;
+        s.W.StartNew();
+
+        Hours(s, 96);
+
+        Assert.Equal(-1, s.W.Places[ruin].Owner);
+        Assert.DoesNotContain(s.W.Bands, b => b.Target == ruin);
+        Assert.DoesNotContain(s.W.Events, e => e.Place == ruin && e.Type == EventType.Capture);
     }
 }
