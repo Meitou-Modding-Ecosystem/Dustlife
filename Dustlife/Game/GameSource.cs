@@ -245,6 +245,9 @@ public static class GameSource
         var fielders = Fielders(data);
         var type = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var s in data.Sites) type[s.InstanceId] = (int)s.Record.Type;
+        // Unowned ruins and points of interest (e.g. Workshop Complexes, Strange Den) are dead ruins too: no faction should claim them.
+        foreach (var p in w.Places)
+            if (p.OrigOwner < 0 && type.GetValueOrDefault(p.Key) is 4 or 9) p.Ruin = true;
         foreach (var g in w.Places.Where(p => p.OrigOwner >= 0).GroupBy(p => p.OrigOwner))
         {
             string key = w.Factions[g.Key].Key;

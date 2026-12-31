@@ -810,9 +810,9 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
             if (w.PlaceById(s.PlanTarget) is { Ruin: true }) (s.PlanTarget, s.PlanMarchAt, s.PlanKnown) = (-1, -1, false);
         }
 
-        foreach (var b in w.Bands)                                               // and its armies there or on the way: home
+        foreach (var b in w.Bands)                                               // and its armies or patrols there or on the way: home
         {
-            if (!b.Alive || !Mine(b) || b.Role != BandRole.Invader || w.PlaceById(b.Target) is not { Ruin: true } t || t.Owner == b.Faction) continue;
+            if (!b.Alive || !Mine(b) || b.Role is not (BandRole.Invader or BandRole.Patrol) || w.PlaceById(b.Target) is not { Ruin: true } t || t.Owner == b.Faction) continue;
             Fired.RuinsLeft++;
             int back = w.NearestOwnedPlace(b.Pos, b.Faction);
             if (back < 0) { w.Disband(b); continue; }
@@ -1381,7 +1381,7 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
         var c = new List<(float D, int Id)>();
         foreach (var o in w.Places)
         {
-            if (o.Id == home.Id || o.Kind is PlaceKind.Base or PlaceKind.Lair || o.PlayerOwned || !InScope(w, o.Id)) continue;
+            if (o.Id == home.Id || o.Kind is PlaceKind.Base or PlaceKind.Lair || o.Ruin || o.PlayerOwned || !InScope(w, o.Id)) continue;
             if (o.Owner >= 0 && o.Owner != faction) continue;
             if (o.Owner < 0 && doc != null && o.OrigOwner >= 0 && o.OrigOwner != faction)
             {
@@ -1662,7 +1662,7 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
         var settled = _settledBuf;
         foreach (var p in w.Places)
         {
-            if (p.Kind == PlaceKind.Lair || p.PlayerOwned || !InScope(w, p.Id)) continue;
+            if (p.Kind == PlaceKind.Lair || p.Ruin || p.PlayerOwned || !InScope(w, p.Id)) continue;
             if (p.Owner >= 0 && !FactionInScope(w, p.Owner) && Cfg.FactionKeys.Count > 0) continue;   // not this front's place
             var s = Ps[p.Id];
             if (Cfg.Sieges) SiegeClock(w, p, s, besieged.Contains(p.Id));
