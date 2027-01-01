@@ -1,7 +1,9 @@
 # Dustlife for Meitou
 
-> **Version 0.11.1** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
+> **Version 0.11.2** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
 >
+> - **0.11.2:** in Ukrainian too, the language Meitou adds to Kenshi's nine: settings, war news, map markers, siege and war-plan messages
+>   and the stolen orders.
 > - **0.11.1:** a minor war's siege is a real camp outside the place: it stands for about two hours, then walks in; at a place with no
 >   defenders left it walks in at once.
 > - **0.11.0:** minor faction wars (a test; setting, off by default): small, fast wars between minor factions the game's own records name as
@@ -164,7 +166,7 @@ shows identities (the whole `key_` value; the server log's join line cuts it sho
 
 - `engine/`: MeitouClient as a git submodule, pinned to the engine commit the mod builds against. After a pull that moves it:
   `git submodule update --init`.
-- `Dustlife/`: the mod's project and `meitou.json`; `Dustlife/Locale/`: its translations, one catalogue per Kenshi language, English text as key
+- `Dustlife/`: the mod's project and `meitou.json`; `Dustlife/Locale/`: its translations, one catalogue per language (Kenshi's nine and Ukrainian), English text as key
   ([translations](https://github.com/TheIvoryDisaster/GutenStructure/blob/beta/docs/translations.md)). `Dustlife.Tests/`: its tests (synthetic worlds, no game install needed).
 - `meitou.lock.json`: the framework releases the mods build against
   ([framework lock](https://github.com/TheIvoryDisaster/GutenStructure/blob/beta/docs/framework-lock.md)); the Framework update workflow moves it
