@@ -77,6 +77,12 @@ public sealed class Economy(EconomyConfig cfg) : IModule, ISavedModule
     public List<long> Refused { get; } = [];
     public List<float> HungryHours { get; } = [];
     readonly List<float> _desertAcc = [];
+    readonly HashSet<int> _besieged = [];
+    bool[] _hasBasePool = [];
+    bool[] _hasBaseFaction = [];
+    EconomyProfile?[] _profileByFaction = [];
+    int _profileSig;
+    bool _profileReady;
     int[] _pool = [];
     readonly Dictionary<int, bool[]> _supplied = [];
     readonly Dictionary<int, HashSet<int>> _cutters = [];
@@ -148,6 +154,17 @@ public sealed class Economy(EconomyConfig cfg) : IModule, ISavedModule
             Deserted.Add(0); Raised.Add(0); Refused.Add(0); HungryHours.Add(0); _desertAcc.Add(0);
         }
 
+        int profileSig = ProfileSignature();
+        if (!_profileReady || _profileSig != profileSig || _profileByFaction.Length != w.Factions.Count)
+        {
+            _profileSig = profileSig;
+            _profileReady = true;
+            _profileByFaction = new EconomyProfile?[w.Factions.Count];
+            var byKey = new Dictionary<string, EconomyProfile>(StringComparer.Ordinal);
+            foreach (var p in Cfg.Profiles) byKey.TryAdd(p.Faction, p);     // the first entry wins, as Cfg.Profiles.Find did
+            for (int i = 0; i < w.Factions.Count; i++) _profileByFaction[i] = byKey.GetValueOrDefault(w.Factions[i].Key);
+        }
+
         if (_pool.Length != w.Factions.Count)
         {
             _pool = new int[w.Factions.Count];
@@ -159,8 +176,21 @@ public sealed class Economy(EconomyConfig cfg) : IModule, ISavedModule
         }
     }
 
+    int ProfileSignature()
+    {
+        var h = new HashCode();
+        foreach (var p in Cfg.Profiles)
+        {
+            h.Add(p.Faction, StringComparer.Ordinal);
+            h.Add(p.FoodMult);
+            h.Add(p.ArmsMult);
+            h.Add(p.PoolOf, StringComparer.Ordinal);
+        }
+        return h.ToHashCode();
+    }
+
     EconomyProfile? ProfileOf(World w, int faction) =>
-        faction >= 0 && faction < w.Factions.Count ? Cfg.Profiles.Find(p => p.Faction == w.Factions[faction].Key) : null;
+        faction >= 0 && faction < w.Factions.Count && faction < _profileByFaction.Length ? _profileByFaction[faction] : null;
 
     /// <summary>
     /// The faction whose pool this faction uses.
@@ -322,12 +352,25 @@ public sealed class Economy(EconomyConfig cfg) : IModule, ISavedModule
         }
         if (Cfg.Production)
         {
-            var besieged = w.BesiegedPlaces();
+            _besieged.Clear();
+            foreach (var b in w.Bands)
+                if (b.Alive && b.State == BandState.Siege && b.Target >= 0) _besieged.Add(b.Target);
+            bool checkCuts = Cuts(w);
+            if (checkCuts)
+            {
+                if (_hasBaseFaction.Length != n) { _hasBaseFaction = new bool[n]; _hasBasePool = new bool[n]; }
+                Array.Clear(_hasBaseFaction);
+                foreach (var pl in w.Places)
+                    if (pl.Kind == PlaceKind.Base && pl.Owner >= 0 && pl.Owner < n) _hasBaseFaction[pl.Owner] = true;
+                Array.Clear(_hasBasePool);
+                for (int fi = 0; fi < n; fi++)
+                    if (_hasBaseFaction[fi]) _hasBasePool[PoolOf(w, fi)] = true;
+            }
             foreach (var p in w.Places)
             {
                 if (p.Owner < 0 || p.Owner >= n || p.PlayerOwned || p.Locked || p.Kind == PlaceKind.Lair || w.Factions[p.Owner].Fauna) continue;
-                if (besieged.Contains(p.Id)) continue;                         // a besieged place produces nothing
-                if (Cuts(w) && !Supplied(w, p.Owner)[p.Id]) { CutHours += dt; continue; }   // its road home is cut: nothing gets through
+                if (_besieged.Contains(p.Id)) continue;                         // a besieged place produces nothing
+                if (checkCuts && _hasBasePool[PoolOf(w, p.Owner)] && !Supplied(w, p.Owner)[p.Id]) { CutHours += dt; continue; }   // its road home is cut: nothing gets through
                 (float f, float a) = p.Kind switch
                 {
                     PlaceKind.Base => (Cfg.FoodBase, Cfg.ArmsBase),

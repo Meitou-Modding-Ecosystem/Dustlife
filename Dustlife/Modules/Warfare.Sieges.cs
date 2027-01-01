@@ -23,15 +23,26 @@ public sealed partial class Warfare
     /// A siege that ended this tick with the town still in its holder's hands, and not because the besiegers gave up (that is told where it
     /// happens), was broken: its last band was killed or driven off.
     /// </summary>
+    Dictionary<(int Faction, int Place), int> _siegeScratch = [];
+
     void TellBrokenSieges(World w)
     {
-        var now = SiegesNow(w);
-        foreach (var ((faction, place), holder) in _sieges ?? [])
+        var now = _siegeScratch;
+        now.Clear();
+        foreach (var b in w.Bands)
+            if (b.Alive && b.State == BandState.Siege && w.PlaceById(b.Target) is { } p) now[(b.Faction, p.Id)] = p.Owner;
+        if (_sieges is not { } previous)
+        {
+            _sieges = now;
+            _siegeScratch = [];
+            return;
+        }
+        foreach (var ((faction, place), holder) in previous)
         {
             if (now.ContainsKey((faction, place)) || holder < 0 || w.PlaceById(place) is not { } p || p.Owner != holder) continue;
             w.Emit(EventType.Rout, holder, faction, place, p.Pos, 1, "siege_broken", w.Factions[faction].Name, p.Name);
         }
-
+        _siegeScratch = previous;
         _sieges = now;
     }
 }
