@@ -664,6 +664,7 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
     static float Lerp(float a, float b, float t) => a + (b - a) * t;
 
     static bool Named(List<string> list, string name) => list.Contains(name);
+    static bool NamedPlace(List<string> list, Place place) => list.Contains(place.Name) || (place.Key.Length > 0 && list.Contains(place.Key));
 
     void Sync(World w)
     {
@@ -758,7 +759,7 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
         int fk = FrontOf(w, doc, o);
         if (fk < 0) return false;
         int who = o.Owner >= 0 ? o.Owner : o.OrigOwner;
-        return doc!.Fronts[fk].Raids || (doc.OnlyPlaces.Count > 0 && !Named(doc.OnlyPlaces, o.Name))
+        return doc!.Fronts[fk].Raids || (doc.OnlyPlaces.Count > 0 && !NamedPlace(doc.OnlyPlaces, o))
             || (doc.Enemies.Count > 0 && who >= 0 && !Named(doc.Enemies, w.Factions[who].Key));
     }
 
@@ -1046,7 +1047,7 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
                 {
                     foreach (var o in w.Places)
                     {
-                        if (o.Name != doc.CounterTarget || o.Owner == f || !InScope(w, o.Id) || (o.Owner >= 0 && !w.Hostile(f, o.Owner, rel))) continue;
+                        if ((o.Name != doc.CounterTarget && o.Key != doc.CounterTarget) || o.Owner == f || !InScope(w, o.Id) || (o.Owner >= 0 && !w.Hostile(f, o.Owner, rel))) continue;
                         forced = o.Id;
                         Fired.Counter++;
                         Want(w, f, o.Id, Motive.Counter);
@@ -1057,7 +1058,7 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
 
             for (int k = 0; forced < 0 && k < doc.Order.Count; k++)
             {
-                var o = w.Places.Find(x => x.Name == doc.Order[k]);
+                var o = w.Places.Find(x => x.Name == doc.Order[k] || x.Key == doc.Order[k]);
                 if (o == null || o.Owner == f) continue;                   // ours already: the next one in order
                 if (Held(w, o)) { Fired.Held++; break; }                    // just taken: the order waits rather than skipping ahead
                 if (!InScope(w, o.Id) || (o.Owner >= 0 && !w.Hostile(f, o.Owner, rel))) continue;
@@ -1096,7 +1097,7 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
                 // holder's); a front lifts the last two
                 int who = o.Owner >= 0 ? o.Owner : o.OrigOwner;
                 bool front = FrontOf(w, doc, o) >= 0;
-                if (Named(doc.Never, o.Name) || (!front && ((doc.OnlyPlaces.Count > 0 && !Named(doc.OnlyPlaces, o.Name))
+                if (NamedPlace(doc.Never, o) || (!front && ((doc.OnlyPlaces.Count > 0 && !NamedPlace(doc.OnlyPlaces, o))
                     || (doc.Enemies.Count > 0 && who >= 0 && !Named(doc.Enemies, w.Factions[who].Key)))))
                 {
                     Fired.Filtered++;
@@ -1174,7 +1175,7 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
         {
             if (s.Targets[k] < 0 || w.Places[s.Targets[k]] is not { Kind: PlaceKind.Base, Owner: >= 0 } town || town.Owner == f) continue;
             if (!FeedersStillFirst(w, f, town)) continue;
-            var feeder = Feeders(w, town).Where(x => x.Owner == town.Owner && InScope(w, x.Id) && (doc == null || !Named(doc.Never, x.Name)))
+            var feeder = Feeders(w, town).Where(x => x.Owner == town.Owner && InScope(w, x.Id) && (doc == null || !NamedPlace(doc.Never, x)))
                 .OrderBy(x => Held(w, x) ? 1 : 0).ThenBy(x => Vector2.DistanceSquared(x.Pos, n.Pos)).ThenBy(x => x.Id).FirstOrDefault();
             if (feeder == null || Held(w, feeder)) continue;                 // none left to take (or one just retaken): the town
             Fired.FeedersFirst++;
@@ -1313,7 +1314,7 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
 
         ready.Sort((a, b) => b.Leader[Axis.Aggression].CompareTo(a.Leader[Axis.Aggression]));   // the boldest captains go first
         int send = Math.Min(s.InvSize, ready.Count);
-        if (doc != null && doc.HomeKeep > 0 && Named(doc.Home, n.Name) && ready.Count - send < doc.HomeKeep)
+        if (doc != null && doc.HomeKeep > 0 && NamedPlace(doc.Home, n) && ready.Count - send < doc.HomeKeep)
         {
             Fired.HomeKept++;                                                // the home garrison stays
             send = ready.Count - doc.HomeKeep;
@@ -1385,7 +1386,7 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
             if (o.Owner >= 0 && o.Owner != faction) continue;
             if (o.Owner < 0 && doc != null && o.OrigOwner >= 0 && o.OrigOwner != faction)
             {
-                if (Named(doc.Never, o.Name)) continue;
+                if (NamedPlace(doc.Never, o)) continue;
                 if (doc.Enemies.Count > 0 && !Named(doc.Enemies, w.Factions[o.OrigOwner].Key) && FrontOf(w, doc, o) < 0) continue;
             }
 

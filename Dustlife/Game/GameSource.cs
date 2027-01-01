@@ -52,8 +52,12 @@ public static class GameSource
 
         var relations = data.Relations;
         int[] gameIndex = [.. w.Factions.Select(f => relations.IndexOf(f.Key))];
-        IReadOnlyList<MinorTheatre> theatres = MinorTheatres.All;
+        IReadOnlyList<MinorTheatre> theatres = [.. MinorTheatres.All.Select(t => t.ResolveHomes(w))];
         var raidCfg = RaidRules.Config();
+        foreach (var rule in raidCfg.Rules)
+            if (rule.Enemies.Contains(Lore.HolyNation))
+                foreach (string affiliate in Affiliates(data, Lore.HolyNation))
+                    if (!rule.Enemies.Contains(affiliate)) rule.Enemies.Add(affiliate);
         bool fromData = settings.DataFeuds && (settings.MinorWars || settings.Raids);
         if (fromData)
         {
@@ -92,10 +96,48 @@ public static class GameSource
         w.AddModule(new FeudState(settings.MinorWars ? theatres : [], notes, fromData));
 
         HashSet<int> clans = [.. SwampTheatre.Clans.Select(relations.IndexOf).Where(i => i >= 0)];
-        Func<int, int, bool> hostile = swamp == null ? relations.IsHostile
-            : (a, b) => relations.IsHostile(a, b) || (a != b && swamp.Hot && clans.Contains(a) && clans.Contains(b));   // the clans' war is not the game's
+        Func<int, int, bool> hostile = Hostility(relations, data.Factions, id => IsModded(data, id), swamp == null ? null : () => swamp.Hot, clans);
         var rel = new GameRelations(gameIndex, hostile, f => relations.PlayerFaction >= 0 && relations.IsHostile(f, relations.PlayerFaction));
         return (w, rel);
+    }
+
+    /// <summary>
+    /// The game's own relations plus Dustlife's legal-system fallback, for the game's faction numbers. The game's relations are read live
+    /// (<see cref="FactionRelations.IsHostile"/>), so deeds, wars, peace and a loaded save reach the war at once; only the structural
+    /// fallback (a mod-added legal-system child with no explicit record relation of its own) is worked out once.
+    /// </summary>
+    internal static Func<int, int, bool> Hostility(FactionRelations relations, IReadOnlyList<FactionData> factions, Func<string, bool> isModded,
+        Func<bool>? swampHot, IReadOnlySet<int> clans)
+    {
+        int factionCount = factions.Count;
+        bool[] modded = [.. factions.Select(f => isModded(f.Id))];
+        int[] legalParent = [.. factions.Select(f => string.IsNullOrEmpty(f.LegalSystem) || f.LegalSystem == f.Id ? -1 : relations.IndexOf(f.LegalSystem))];
+        bool[] explicitRelation = new bool[factionCount * factionCount];
+        for (int a = 0; a < factionCount; a++)
+        {
+            if (a == relations.PlayerFaction) continue;                  // the player's own record table is not used by the game
+            foreach (string other in factions[a].Relations.Keys)
+            {
+                int b = relations.IndexOf(other);
+                if (b >= 0 && b < factionCount) explicitRelation[a * factionCount + b] = true;
+            }
+        }
+
+        return (a, b) =>
+        {
+            if (a >= 0 && b >= 0 && a < factionCount && b < factionCount && a != b)
+            {
+                if (relations.IsHostile(a, b)) return true;
+                // A mod-added legal-system child (e.g. Rebirth under the Holy Nation) inherits its parent's hostility only when the
+                // attacker has no explicit record relation to the child and the game has not changed that relation at run time.
+                int parent = legalParent[b];
+                if (!explicitRelation[a * factionCount + b] && modded[b] && parent >= 0
+                    && relations.Get(a, b) == Math.Min(factions[a].DefaultRelation, factions[b].DefaultRelation)
+                    && relations.IsHostile(a, parent)) return true;
+            }
+
+            return swampHot != null && a != b && swampHot() && clans.Contains(a) && clans.Contains(b);   // the clans' war is not the game's
+        };
     }
 
     /// <summary>The game's own data files: a faction first defined by any other file comes from a mod.</summary>
@@ -106,11 +148,37 @@ public static class GameSource
         data.Db.Find(factionId) is { } r && !VanillaFiles.Contains(Path.GetFileName(r.DefinedBy));
 
     /// <summary>
-    /// The mod-added factions that join the war: people (no animal faction) holding a placed town. Their enemies are the game's own relations;
-    /// only one that holds a base raises bands, as for every faction.
+    /// The mod-added factions that join the war: real people (no animal faction, not a placeholder) holding a placed town/fortress.
+    /// A faction with only a farm, outpost, ruin or point of interest stays a regional power, not a main-war belligerent.
     /// </summary>
     public static List<string> ModdedWarFactions(PopulationData data, IReadOnlyList<MapFaction> factions) =>
-        [.. factions.Where(f => !f.Fauna && IsModded(data, f.Key)).Select(f => f.Key)];
+        ModdedWarFactions(factions, k => IsModded(data, k));
+
+    internal static List<string> ModdedWarFactions(IReadOnlyList<MapFaction> factions, Func<string, bool> isModded) =>
+        [.. factions.Where(f => !f.Fauna && !f.NotReal && f.HasBase && isModded(f.Key)).Select(f => f.Key)];
+
+    /// <summary>
+    /// Factions that share a legal system with <paramref name="factionKey"/> (e.g. a new Rebirth faction under the Holy Nation).
+    /// Used to extend a rule's enemy set without naming the overhaul's new faction.
+    /// </summary>
+    public static List<string> Affiliates(PopulationData data, string factionKey)
+    {
+        var holders = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var s in data.Sites)
+            if (HolderOf(data, s) is { } holder) holders.Add(holder);
+        return Affiliates(data.Factions, id => IsModded(data, id), holders, factionKey);
+    }
+
+    internal static List<string> Affiliates(IReadOnlyList<FactionData> factions, Func<string, bool> isModded, IReadOnlySet<string> siteHolders,
+        string factionKey)
+    {
+        var found = new List<string> { factionKey };
+        foreach (var fd in factions)
+            if (fd.Id != factionKey && !fd.NotReal && isModded(fd.Id) && string.Equals(fd.LegalSystem, factionKey, StringComparison.Ordinal)
+                && siteHolders.Contains(fd.Id))
+                found.Add(fd.Id);
+        return found;
+    }
 
     /// <summary>
     /// A mod-added faction's war squads, picked from its own <c>squads</c> and <c>squad default</c> lists: no traders, no unique squads, no
@@ -280,11 +348,14 @@ public static class GameSource
         for (int i = 0; i < sites.Count; i++)
         {
             var s = sites[i];
-            if (s.Record.Name == "Shark" && s.Replacement is { } r && !r.Name.Contains("all ded", StringComparison.OrdinalIgnoreCase))
-                return true;
+            if (s.Replacement is { } r && SwampHotSite(s.Record.Id, s.Record.Name, r.Name)) return true;
         }
         return false;
     }
+
+    internal static bool SwampHotSite(string? recordId, string? name, string? replacementName) =>
+        (recordId == "50321-rebirth.mod" || name == "Shark") && replacementName is { } boss
+        && !boss.Contains("all ded", StringComparison.OrdinalIgnoreCase);
 
     static string Key(string nodeId) => nodeId.StartsWith("town:", StringComparison.Ordinal) ? nodeId[5..] : nodeId;
 
@@ -317,22 +388,72 @@ public static class GameSource
     /// </summary>
     public static List<MapFaction> Factions(PopulationData data)
     {
-        var holders = new Dictionary<string, (bool AllNests, int Count)>();
+        var sites = new List<(string Holder, bool IsNest, TownType Type)>();
         foreach (var s in data.Sites)
+            if (HolderOf(data, s) is { } f && f != FactionData.PlayerId)
+                sites.Add((f, IsNest(s), s.Record.Type));
+        return Factions(data.Factions, sites);
+    }
+
+    internal static List<MapFaction> Factions(IReadOnlyList<FactionData> factions, IReadOnlyList<(string Holder, bool IsNest, TownType Type)> sites)
+    {
+        var holders = new Dictionary<string, (bool AllNests, int Count, bool HasBase, bool HasSettlement)>();
+        foreach (var s in sites)
         {
-            if (HolderOf(data, s) is not { } f || f == FactionData.PlayerId) continue;
-            bool nest = IsNest(s);
-            holders[f] = holders.TryGetValue(f, out var h) ? (h.AllNests && nest, h.Count + 1) : (nest, 1);
+            if (s.Holder == FactionData.PlayerId) continue;
+            bool hasBase = s.Type is TownType.Town or TownType.Military;
+            bool hasSettlement = s.Type is TownType.Town or TownType.Military or TownType.Village or TownType.SlaveCamp or TownType.Outpost or TownType.Prison;
+            holders[s.Holder] = holders.TryGetValue(s.Holder, out var h)
+                ? (h.AllNests && s.IsNest, h.Count + 1, h.HasBase || hasBase, h.HasSettlement || hasSettlement)
+                : (s.IsNest, 1, hasBase, hasSettlement);
         }
 
         var list = new List<MapFaction>();
-        foreach (var fd in data.Factions)
+        foreach (var fd in factions)
         {
             if (!holders.TryGetValue(fd.Id, out var h)) continue;
-            list.Add(new MapFaction(fd.Id, fd.Name, h.AllNests, Lore.Slavers.Contains(fd.Id)));
+            list.Add(new MapFaction(fd.Id, fd.Name, h.AllNests, IsSlaver(fd), NotReal: fd.NotReal, HasBase: h.HasBase, HasSettlement: h.HasSettlement, LegalSystem: fd.LegalSystem));
         }
 
         return list;
+    }
+
+    /// <summary>Whether the loaded faction's records make it a slaver (the fundamental type, plus the legacy fallback list).</summary>
+    public static bool IsSlaver(FactionData fd) => fd.FundamentalType == FundamentalType.Slaver || Lore.Slavers.Contains(fd.Id);
+
+    /// <summary>The place kind, resource and cap the loaded data gives each placed town, before any theatre sets its seats.</summary>
+    internal static Dictionary<string, FeudFinder.PlaceTier> PlaceTiers(PopulationData data)
+    {
+        var fauna = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var f in Factions(data)) fauna[f.Key] = f.Fauna;
+        var tiers = new Dictionary<string, FeudFinder.PlaceTier>(StringComparer.Ordinal);
+        foreach (var t in Towns(data))
+        {
+            bool isFauna = false;
+            bool hasOwner = t.Faction != null && fauna.TryGetValue(t.Faction, out isFauna);
+            if (GameMap.KindOf(t, hasOwner && isFauna, hasOwner) is { } kr)
+                tiers[t.Key] = new FeudFinder.PlaceTier(kr.Kind, kr.Res, Core.World.KindCapOf(kr.Kind));
+        }
+        return tiers;
+    }
+
+    /// <summary>
+    /// Re-resolves each minor theatre's protected home keys from the world as it is now (after a save load restored its owners), ranking
+    /// places by the loaded data's original kind/resource/cap rather than the kinds a theatre set, and updates its war's doctrines.
+    /// </summary>
+    internal static void ResolveTheatreHomes(World w, PopulationData data) => ResolveTheatreHomes(w, PlaceTiers(data));
+
+    internal static void ResolveTheatreHomes(World w, IReadOnlyDictionary<string, FeudFinder.PlaceTier> tiers)
+    {
+        if (FeudState.Of(w) is not { } feuds || feuds.Theatres.Count == 0) return;
+        var resolved = new List<MinorTheatre>(feuds.Theatres.Count);
+        foreach (var t in feuds.Theatres)
+        {
+            var next = t.ResolveHomes(w, force: true, tiers);
+            resolved.Add(next);
+            if (w.GetModule(next.Name) is Modules.Warfare wf) next.ApplyHomeDoctrine(wf.Cfg);
+        }
+        feuds.ReplaceTheatres(resolved);
     }
 
     /// <summary>
@@ -340,7 +461,7 @@ public static class GameSource
     /// </summary>
     public static List<MapTown> Towns(PopulationData data) =>
         [.. data.Sites.Where(s => s.InstanceId.Length > 0)
-            .Select(s => new MapTown(s.InstanceId, s.Record.Name, new Vector2(s.Position.X, s.Position.Z), (int)s.Record.Type, HolderOf(data, s)))];
+            .Select(s => new MapTown(s.InstanceId, s.Record.Name, new Vector2(s.Position.X, s.Position.Z), (int)s.Record.Type, HolderOf(data, s), RecordId: s.Record.Id))];
 
     /// <summary>
     /// What each placed town is now: its override version and its holder.

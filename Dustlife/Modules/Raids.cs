@@ -20,13 +20,13 @@ public sealed class RaidRule
     public int PartySize = 1;
     /// <summary>How long the raiders stay at the place before they go home.</summary>
     public float StayHours = 3;
-    /// <summary>Places never raided, by the game's name.</summary>
+    /// <summary>Places never raided, by place key or the game's name.</summary>
     public List<string> Never = [];
-    /// <summary>Places the raiders go for first when they are in reach (the raid's cause), by the game's name.</summary>
+    /// <summary>Places the raiders go for first when they are in reach (the raid's cause), by place key or the game's name.</summary>
     public List<string> Prefer = [];
     /// <summary>Never a town or fortress; farms, mines and outposts are fair game.</summary>
     public bool NoBases;
-    /// <summary>Places where a raid that beat the defenders frees a few of the prisoners held there.</summary>
+    /// <summary>Places where a raid that beat the defenders frees a few of the prisoners held there, by place key or the game's name.</summary>
     public List<string> FreesAt = [];
 }
 
@@ -109,11 +109,13 @@ public sealed class Raids(RaidsConfig cfg) : IModule, ISavedModule
         }
     }
 
+    internal static bool Named(List<string> list, Place place) => list.Contains(place.Name) || (place.Key.Length > 0 && list.Contains(place.Key));
+
     /// <summary>
     /// The raid's target and where it starts: among the enemy places in reach, the one that is weakly held and near (its defenders' power
     /// plus a little for distance, with some chance), from the raiders' own place nearest to it.
     /// </summary>
-    (Place From, Place Target)? Pick(World w, RaidRule rule, int f, IRelations rel)
+    internal (Place From, Place Target)? Pick(World w, RaidRule rule, int f, IRelations rel)
     {
         var own = w.Places.Where(p => p.Owner == f && p.Active && !p.Locked && p.Kind != PlaceKind.Lair).ToList();
         if (own.Count == 0) return null;
@@ -121,14 +123,14 @@ public sealed class Raids(RaidsConfig cfg) : IModule, ISavedModule
         float bestScore = float.MaxValue;
         foreach (var o in w.Places)
         {
-            if (o.Owner < 0 || o.Owner == f || o.PlayerOwned || !o.Active || o.Locked || o.Kind == PlaceKind.Lair) continue;
+            if (o.Owner < 0 || o.Owner == f || o.PlayerOwned || !o.Active || o.Locked || o.Kind == PlaceKind.Lair || o.Ruin) continue;
             if (!rule.Enemies.Contains(w.Factions[o.Owner].Key) || !w.Hostile(f, o.Owner, rel)) continue;
-            if (rule.Never.Contains(o.Name) || (rule.NoBases && o.Kind == PlaceKind.Base) || w.Besieged(o.Id)) continue;
+            if (Named(rule.Never, o) || (rule.NoBases && o.Kind == PlaceKind.Base) || w.Besieged(o.Id)) continue;
             var from = own.MinBy(p => Vector2.DistanceSquared(p.Pos, o.Pos))!;
             float d = Vector2.Distance(from.Pos, o.Pos);
             if (d > rule.Range) continue;
             float score = (1 + w.SettledPower(o.Id, o.Owner)) * (1 + d / Math.Max(1, rule.Range)) * w.Rng.Range(0.7f, 1.3f)
-                * (rule.Prefer.Contains(o.Name) ? 0.35f : 1);
+                * (Named(rule.Prefer, o) ? 0.35f : 1);
             if (score < bestScore) (bestScore, best, bestFrom) = (score, o, from);
         }
 
@@ -163,6 +165,7 @@ public sealed class Raids(RaidsConfig cfg) : IModule, ISavedModule
     /// </summary>
     public string? Force(World w, Place target, IRelations rel, float startWithin)
     {
+        if (target.Ruin) return null;
         foreach (var rule in Cfg.Rules)
         {
             int f = w.FindFaction(rule.Faction);
@@ -209,7 +212,7 @@ public sealed class Raids(RaidsConfig cfg) : IModule, ISavedModule
                 Sacked++;
                 t.LastFight = w.Now;
                 w.Emit(EventType.Info, b.Faction, t.Owner, t.Id, t.Pos, 2, "raid_sacked", who, t.Name);
-                if (RuleOf(w, b) is { } rule && rule.FreesAt.Contains(t.Name))
+                if (RuleOf(w, b) is { } rule && Named(rule.FreesAt, t))
                 {
                     // the place's own prisoners (Rebirth's are the game's, not the war's): a few get away; the holder's war slaves too, if it has any
                     int free = w.Rng.Int(2, 6);
