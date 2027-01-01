@@ -1,7 +1,10 @@
 # Dustlife for Meitou
 
-> **Version 0.11.1** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
+> **Version 0.11.2** · Meitou mod id `pza.dustlife` · needs Meitou >=0.40.0 (code-mod API 3) · engine pin `cc0aeb6` (Meitou 0.46.2)
 >
+> - **0.11.2:** co-op: each clan hears its own news (the stolen orders it reads, the food it trades in a besieged town, a supply column lost near
+>   it), and how a known attack ended reaches every clan; a faction at war with a joined clan, not only the host's, no longer appears out of thin air in
+>   front of it and joins Rivalry Core's hostile limit.
 > - **0.11.1:** a minor war's siege is a real camp outside the place: it stands for about two hours, then walks in; at a place with no
 >   defenders left it walks in at once.
 > - **0.11.0:** minor faction wars (a test; setting, off by default): small, fast wars between minor factions the game's own records name as

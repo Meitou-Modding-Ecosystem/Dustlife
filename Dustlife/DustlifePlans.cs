@@ -17,7 +17,8 @@ public sealed partial class DustlifeSystem
     EngineOrders? _orders;
     long _nextCarriedTick;
     double _nextStockHour;
-    readonly SortedDictionary<int, double> _fedNow = [];
+    /// <summary>The siege hours food traded since the last step added (or took), by place and by the trading clan's faction.</summary>
+    readonly SortedDictionary<(int Place, int Clan), double> _fedNow = [];
 
     Warfare? WarModule => _war?.GetModule("warfare") as Warfare;
 
@@ -43,37 +44,58 @@ public sealed partial class DustlifeSystem
         if (world.Tick >= _nextCarriedTick)
         {
             _nextCarriedTick = world.Tick + CarriedTicks;
-            if (orders.TakeCarried(clans))
-            {
-                Tell(world, war.RevealPlan(w) is { } p ? PlanText(w, p)
+            var readers = orders.TakeCarried(clans);
+            foreach (int clan in readers)
+                Tell(world, clan, war.RevealPlan(w) is { } p ? PlanText(w, p)
                     : war.OpenPlans(w).Any(x => x.Known) ? ModText.Get("These orders say nothing you didn't know.")
                     : ModText.Get("These orders are out of date: that attack has already marched or been called off."));
+            if (readers.Count > 0)
+            {
                 _nextStockHour = 0;
                 DustlifeView.Publish(DustlifeView.Capture(w));
             }
         }
 
+        // a known plan is on every clan's World Map (the view is the world's), so every clan hears how it ended
         foreach (var end in war.TakePlanEnds())
-            Tell(world, end.Marched
+            TellAll(world, end.Marched
                 ? ModText.Format("{1} have marched on {2}, as their orders said.", Named(w, end.Faction), w.Places[end.Target].Name)
                 : ModText.Format("{1} have called off their attack on {2}.", Named(w, end.Faction), w.Places[end.Target].Name));
 
-        foreach (var (place, hours) in _fedNow)
+        foreach (var ((place, clan), hours) in _fedNow)
         {
             double days = Math.Abs(hours) / 24;
             string much = days >= 0.95 ? DustlifeText.Days(days) : DustlifeText.Hours(days * 24);
-            Tell(world, hours > 0 ? ModText.Format("The food you sold lets {1} hold out about {2} longer.", w.Places[place].Name, much)
+            Tell(world, clan, hours > 0 ? ModText.Format("The food you sold lets {1} hold out about {2} longer.", w.Places[place].Name, much)
                 : ModText.Format("The food you bought costs {1} about {2} of its siege stores.", w.Places[place].Name, much));
         }
 
         _fedNow.Clear();
         foreach (var e in fresh)
-            if (e.Key == "supply_lost" && w.NearestPlayerDist(e.Pos) < TellRadius) Tell(world, w.Say(e));
+            if (e.Key == "supply_lost" && w.NearestPlayerDist(e.Pos) < TellRadius)
+                foreach (int clan in ClansNear(world, clans, e.Pos, TellRadius)) Tell(world, clan, w.Say(e));
     }
 
-    void Tell(Meitou.Simulation.World world, string text)
+    /// <summary>
+    /// The clans with someone alive within <paramref name="radius"/> of <paramref name="at"/>, in faction order.
+    /// </summary>
+    static List<int> ClansNear(Meitou.Simulation.World world, IReadOnlySet<int> clans, System.Numerics.Vector2 at, float radius) =>
+        [.. clans.Where(c => c >= 0 && GameSource.PlayerPositions(world, new HashSet<int> { c }).Any(p => System.Numerics.Vector2.Distance(p, at) < radius)).Order()];
+
+    /// <summary>
+    /// Tells one clan (the game's faction <paramref name="clan"/>): in multiplayer the message reaches that clan's players, not the host's
+    /// (0.9.7: every message went to the host's clan).
+    /// </summary>
+    void Tell(Meitou.Simulation.World world, int clan, string text)
     {
-        world.Post(text);
+        world.PostAbout(clan, text);
+        log(text);
+    }
+
+    /// <summary>Tells every clan.</summary>
+    void TellAll(Meitou.Simulation.World world, string text)
+    {
+        world.PostAll(text);
         log(text);
     }
 
@@ -103,7 +125,7 @@ public sealed partial class DustlifeSystem
             : world.Characters.TryResolveNext(customer.Character, out int slot) ? data.TownAt(world.Characters.Next[slot].Position) : -1;
         if (site < 0 || !_placeOfSite.TryGetValue(site, out int place)) return;
         double hours = war.Feed(w, place, (sells ? 1 : -1) * (double)sale.Units * Math.Max(1, food.Charges));
-        if (hours != 0) _fedNow[place] = _fedNow.GetValueOrDefault(place) + hours;
+        if (hours != 0) _fedNow[(place, customer.Faction)] = _fedNow.GetValueOrDefault((place, customer.Faction)) + hours;
     }
 
     string PlansSummary() => WarModule is not { } war ? "" : FormattableString.Invariant(
