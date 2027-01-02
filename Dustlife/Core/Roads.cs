@@ -179,6 +179,7 @@ public sealed class Roads
     {
         members ??= f => f == faction;
         var cutters = new HashSet<int>();
+        if (Array.IndexOf(supplied, false) < 0) return cutters;
         // the cut-off side: the faction's unsupplied places and the friendly or empty places joined to them
         var side = new bool[w.Places.Count];
         var q = new Queue<int>();

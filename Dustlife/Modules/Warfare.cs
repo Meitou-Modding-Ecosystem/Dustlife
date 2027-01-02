@@ -820,7 +820,8 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
             w.Send(b, back, BandRole.Garrison);
         }
 
-        int maxBases = Math.Max(1, w.Factions.Count == 0 ? 1 : w.Factions.Max(f => f.Bases));
+        int maxBases = 1;
+        foreach (var f in w.Factions) if (f.Bases > maxBases) maxBases = f.Bases;
         foreach (var s in Fs) (s.Budget, s.Bands) = (0, 0);
         foreach (var p in w.Places)
         {
@@ -833,7 +834,8 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
 
         // The world has one cap on bands. When the budgets add up to more than this war's share of it, every budget shrinks by the same
         // factor: no faction is starved because others filled the cap first.
-        long total = Fs.Sum(s => (long)s.Budget);
+        long total = 0;
+        foreach (var s in Fs) total += s.Budget;
         // the shares leave room under the cap: the main war and two or three small ones take 0.8 to 0.9 of it, raids and columns the rest
         float share = w.Cfg.MaxBands * (Cfg.CapShare > 0 ? Cfg.CapShare : Cfg.Scoped ? 0.25f : 0.8f);
         // the main war's budgets are its share of the cap, split by what each faction holds (they are stretched to it as well as shrunk:
@@ -1076,7 +1078,9 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
         Motive[] bestWhy = [Motive.None, Motive.None];
         float myPow = w.SettledPower(n.Id, f);
         // one friendly base per target: mark what friends already aim at
-        var claimed = new bool[w.Places.Count];
+        if (_claimedBuf.Length != w.Places.Count) _claimedBuf = new bool[w.Places.Count];
+        else Array.Clear(_claimedBuf);
+        var claimed = _claimedBuf;
         foreach (var b in w.Places)
         {
             if (b.Id == n.Id || b.Owner < 0 || (b.Owner != f && w.Hostile(f, b.Owner, rel))) continue;
@@ -1292,7 +1296,10 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
             return;
         }
 
-        var ready = w.Bands.Where(b => b.Alive && Mine(b) && b.Faction == f && b.Role == BandRole.Garrison && w.Settled(b, n.Id)).ToList();
+        var ready = _readyBuf;
+        ready.Clear();
+        foreach (var b in w.Bands)
+            if (b.Alive && Mine(b) && b.Faction == f && b.Role == BandRole.Garrison && w.Settled(b, n.Id)) ready.Add(b);
         int threshold = s.InvSize + Math.Max(1, n.Cap / 2);
         if (ready.Count < threshold)
         {
@@ -1378,7 +1385,8 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
     int FindPatrolTarget(World w, Place home, int faction)
     {
         var doc = DoctrineOf(w, faction);
-        var c = new List<(float D, int Id)>();
+        var c = _patrolBuf;
+        c.Clear();
         foreach (var o in w.Places)
         {
             if (o.Id == home.Id || o.Kind is PlaceKind.Base or PlaceKind.Lair || o.Ruin || o.PlayerOwned || !InScope(w, o.Id)) continue;
@@ -1618,6 +1626,9 @@ public sealed partial class Warfare(WarfareConfig cfg) : IModule, ISavedModule
     readonly Dictionary<int, int> _settledBuf = [];
     readonly List<Band> _settledBandsBuf = [];
     readonly List<Band> _hereBuf = [];
+    readonly List<Band> _readyBuf = [];
+    readonly List<(float D, int Id)> _patrolBuf = [];
+    bool[] _claimedBuf = [];
     static readonly Comparison<Band> ByPosX = (a, b) => a.Pos.X.CompareTo(b.Pos.X);
 
     void CollectSettled(System.Numerics.Vector2 pos, float radius, float radiusSq)
