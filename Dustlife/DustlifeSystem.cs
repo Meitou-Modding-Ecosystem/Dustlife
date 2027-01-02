@@ -387,6 +387,8 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
                 _pendingSave = null;
             }
 
+            if (loaded) GameSource.ResolveTheatreHomes(_war, data);   // the save's owners are in place now: pick the real home seats
+
             if (Game.FeudState.Of(_war) is { } feuds)
                 foreach (string note in feuds.Notes) log(note.StartsWith("rules ", StringComparison.Ordinal) ? note : "feuds from the game's data: " + note);
             if (loaded)
@@ -598,7 +600,7 @@ public sealed partial class DustlifeSystem(PopulationData data, PopulationSystem
             if (gameIdx < 0 || gameIdx >= data.Factions.Count) return -1;
             var fd = data.Factions[gameIdx];
             if (fd.NotReal) return -1;
-            fi = _war.AddFaction(fd.Id, fd.Name, fauna: false, slaver: Lore.Slavers.Contains(fd.Id));
+            fi = _war.AddFaction(fd.Id, fd.Name, fauna: false, slaver: GameSource.IsSlaver(fd));
             _rel.Add(data.Relations.IndexOf(fd.Id));
             log($"mid-game faction {fd.Name} took {place.Name} and is now in Dustlife's world");
         }

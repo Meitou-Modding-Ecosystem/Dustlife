@@ -57,19 +57,36 @@ public static class SwampTheatre
     public static int Apply(World w)
     {
         int set = 0;
-        foreach (var p in w.Places)
+        var claimed = new HashSet<int>();
+        bool SetTurf(Place p, string clan)
         {
-            if (Vector2.Distance(p.Pos, Center) > Radius) continue;
-            int t = Array.FindIndex(Turf, x => x.Place == p.Name);
-            if (t < 0) continue;
-            string clan = Turf[t].Clan;
             int f = clan.Length == 0 ? -1 : w.FindFaction(clan);
-            if (clan.Length > 0 && f < 0) continue;
+            if (clan.Length > 0 && f < 0) return false;
             p.Owner = p.OrigOwner = f;
             p.Kind = f < 0 ? PlaceKind.Territory : PlaceKind.Base;
             p.Resource = 1;
             p.Cap = f < 0 ? 1 : 2;                              // gang crews, not armies
+            claimed.Add(p.Id);
             set++;
+            return true;
+        }
+        var done = new bool[Turf.Length];
+        foreach (var p in w.Places)
+        {
+            if (Vector2.Distance(p.Pos, Center) > Radius || p.Ruin) continue;
+            int t = Array.FindIndex(Turf, x => x.Place == p.Name);
+            if (t < 0) continue;
+            if (SetTurf(p, Turf[t].Clan)) done[t] = true;
+        }
+        // Overhauls rename the Swamp villages; a named clan seat that is gone resolves to that clan's current home inside the circle.
+        for (int t = 0; t < Turf.Length; t++)
+        {
+            string clan = Turf[t].Clan;
+            if (clan.Length == 0 || done[t]) continue;
+            int f = w.FindFaction(clan);
+            if (f < 0) continue;
+            if (FeudFinder.PickHome(w, f, Center, Radius) is not { } home || claimed.Contains(home.Id)) continue;
+            SetTurf(home, clan);
         }
 
         return set;

@@ -108,11 +108,13 @@ public sealed class World
         var p = new Place
         {
             Id = Places.Count, Key = key, Name = name, Pos = pos, Kind = kind, Resource = Math.Clamp(resource, 0, 100),
-            Owner = owner, OrigOwner = owner, PlayerOwned = playerOwned, Real = real, Cap = KindCap[(int)kind],
+            Owner = owner, OrigOwner = owner, PlayerOwned = playerOwned, Real = real, Cap = KindCapOf(kind),
         };
         Places.Add(p);
         return p.Id;
     }
+
+    internal static int KindCapOf(PlaceKind kind) => KindCap[(int)kind];
 
     public int FindFaction(string key) => Factions.FindIndex(f => f.Key == key);
 

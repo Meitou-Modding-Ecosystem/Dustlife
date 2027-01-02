@@ -14,6 +14,37 @@ namespace Dustlife.Game;
 /// </summary>
 public sealed record MinorTheatre(string Name, Vector2 Center, float Radius, string[] Factions, float Pace, string[] Homes)
 {
+    /// <summary>The protected home seats by place key when the world was loaded. Empty: fall back to <see cref="Homes"/>.</summary>
+    public string[] HomeKeys { get; init; } = [];
+
+    /// <summary>
+    /// Resolves this theatre's protected home seats against a loaded world, so a renamed or replaced home is still the real seat.
+    /// Keeps any already-resolved keys; otherwise picks one current home per faction inside the circle.
+    /// </summary>
+    public MinorTheatre ResolveHomes(World w) => ResolveHomes(w, force: false, tiers: null);
+
+    internal MinorTheatre ResolveHomes(World w, bool force, IReadOnlyDictionary<string, FeudFinder.PlaceTier>? tiers = null)
+    {
+        if (!force && HomeKeys.Length > 0) return this;
+        var keys = new List<string>();
+        foreach (string faction in Factions)
+        {
+            int fi = w.FindFaction(faction);
+            if (fi < 0) continue;
+            if (FeudFinder.PickHome(w, fi, Center, Radius, null, tiers) is { } home) keys.Add(home.Key);
+        }
+
+        string[] next = keys.Count == 0 ? [] : keys.Distinct().ToArray();
+        return next.AsSpan().SequenceEqual(HomeKeys) ? this : this with { HomeKeys = next };
+    }
+
+    /// <summary>Puts this theatre's protected homes (its resolved keys, else its declared names) into its war's doctrines.</summary>
+    internal void ApplyHomeDoctrine(WarfareConfig cfg)
+    {
+        var homes = HomeKeys.Length > 0 ? HomeKeys : Homes;
+        foreach (var d in cfg.Doctrines) d.Never = [.. homes];
+    }
+
     /// <summary>The theatre's war: the reference's rules and timers times <see cref="Pace"/>, its circle, its factions.</summary>
     public WarfareConfig War(float pace = 0)
     {
@@ -27,7 +58,8 @@ public sealed record MinorTheatre(string Name, Vector2 Center, float Radius, str
         // runs without it), so every side can always come back
         // and only the feud's own ground is fought over: the first game run (2026-12-26) had the Crab Raiders marching on the Tower of
         // Spiders and the Skin Bandits on an Old Empire outpost, ruins inside the circle that are nobody's in this feud
-        cfg.Doctrines = [.. Factions.Select(f => new Doctrine { Faction = f, Never = [.. Homes], Enemies = [.. Factions.Where(o => o != f)] })];
+        var homes = HomeKeys.Length > 0 ? HomeKeys : Homes;
+        cfg.Doctrines = [.. Factions.Select(f => new Doctrine { Faction = f, Never = [.. homes], Enemies = [.. Factions.Where(o => o != f)] })];
         return cfg;
     }
 
@@ -44,7 +76,7 @@ public sealed record MinorTheatre(string Name, Vector2 Center, float Radius, str
         int set = 0;
         foreach (var p in w.Places)
         {
-            if (!Holds(p.Pos) || !mine.Contains(p.Owner) || p.PlayerOwned) continue;
+            if (!Holds(p.Pos) || !mine.Contains(p.Owner) || p.PlayerOwned || p.Ruin) continue;
             p.Kind = PlaceKind.Base;
             p.Resource = 1;
             p.Cap = 2;

@@ -12,6 +12,8 @@ public static class RaidRules
 {
     public const string Name = "raids";
     public const string FlotsamNinjas = "49377-rebirth.mod", Berserkers = "42257-rebirth.mod", BandOfBones = "56595-Dialogue.mod";
+    /// <summary>Placement keys of the lore targets, beside their names, so a renamed site keeps its rule.</summary>
+    public const string RebirthPlaceKey = "11-Newwworld-INGAME", AdmagPlaceKey = "43-rebirth-INGAME";
 
     /// <summary>
     /// Flotsam Ninjas at the Holy Nation around Rebirth (8,200 units from the Flotsam Safehouse) and the two Holy Farms in reach: farms
@@ -24,9 +26,10 @@ public static class RaidRules
         Name = Name,
         Rules =
         [
-            new() { Faction = FlotsamNinjas, Enemies = [Lore.HolyNation], Range = 23000, EveryHours = 96, PartySize = 2, StayHours = 3, NoBases = true, Prefer = ["Rebirth"], FreesAt = ["Rebirth"] },
+            new() { Faction = FlotsamNinjas, Enemies = [Lore.HolyNation], Range = 23000, EveryHours = 96, PartySize = 2, StayHours = 3, NoBases = true,
+                Prefer = ["Rebirth", RebirthPlaceKey], FreesAt = ["Rebirth", RebirthPlaceKey] },
             new() { Faction = Berserkers, Enemies = [Lore.Shek], Range = 26000, EveryHours = 120, PartySize = 1, StayHours = 3 },
-            new() { Faction = BandOfBones, Enemies = [Lore.Shek], Range = 20000, EveryHours = 120, PartySize = 1, StayHours = 3, Never = ["Admag"] },
+            new() { Faction = BandOfBones, Enemies = [Lore.Shek], Range = 20000, EveryHours = 120, PartySize = 1, StayHours = 3, Never = ["Admag", AdmagPlaceKey] },
         ],
     };
 

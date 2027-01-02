@@ -14,9 +14,11 @@ public sealed class FeudState(IReadOnlyList<MinorTheatre> theatres, IReadOnlyLis
 {
     public const string ModuleName = "feuds";
     public string Name => ModuleName;
-    public IReadOnlyList<MinorTheatre> Theatres { get; } = theatres;
+    public IReadOnlyList<MinorTheatre> Theatres { get; private set; } = theatres;
     public IReadOnlyList<string> Notes { get; } = notes;
     public bool FromData { get; } = fromData;
+
+    internal void ReplaceTheatres(IReadOnlyList<MinorTheatre> theatres) => Theatres = theatres;
 
     public static FeudState? Of(World w) => w.GetModule(ModuleName) as FeudState;
 
@@ -73,10 +75,32 @@ public static class FeudFinder
 
     static int KindRank(PlaceKind k) => k == PlaceKind.Base ? 0 : k == PlaceKind.Resource ? 1 : 2;
 
+    /// <summary>The kind, resource and cap a placed town has in the loaded data, before a theatre sets its seats.</summary>
+    internal readonly record struct PlaceTier(PlaceKind Kind, int Resource, int Cap);
+
+    /// <summary>
+    /// The best current home seat of a faction inside a circle: a town before a farm before an outpost, bigger first, and a unique
+    /// name before a shared one. Uses place keys at the caller; the result is never a dead ruin.
+    /// </summary>
+    public static Place? PickHome(World w, int faction, Vector2 center, float radius, IEnumerable<Place>? pool = null) =>
+        PickHome(w, faction, center, radius, pool, tiers: null);
+
+    internal static Place? PickHome(World w, int faction, Vector2 center, float radius, IEnumerable<Place>? pool,
+        IReadOnlyDictionary<string, PlaceTier>? tiers)
+    {
+        var held = (pool ?? w.Places).Where(p => p.Owner == faction && !p.PlayerOwned && !p.Locked && p.Active && p.Kind != PlaceKind.Lair
+            && !p.Ruin && Vector2.Distance(p.Pos, center) <= radius);
+        PlaceTier TierOf(Place p) => tiers != null && tiers.TryGetValue(p.Key, out var t) ? t : new PlaceTier(p.Kind, p.Resource, p.Cap);
+        return held
+            .OrderBy(p => w.Places.Count(q => q.Name == p.Name) > 1 ? 1 : 0)
+            .ThenBy(p => KindRank(TierOf(p).Kind)).ThenByDescending(p => TierOf(p).Cap).ThenByDescending(p => TierOf(p).Resource)
+            .ThenBy(p => p.Id).FirstOrDefault();
+    }
+
     public static FeudPlan Find(World w, Func<int, int, bool> named, Options o)
     {
         var notes = new List<string>();
-        bool Usable(Place p) => p.Owner >= 0 && !p.PlayerOwned && !p.Locked && p.Active && p.Kind != PlaceKind.Lair
+        bool Usable(Place p) => p.Owner >= 0 && !p.PlayerOwned && !p.Locked && p.Active && p.Kind != PlaceKind.Lair && !p.Ruin
             && !o.LeaveOut.Any(c => Vector2.Distance(p.Pos, c.Center) <= c.Radius);
         var held = w.Places.Where(Usable).GroupBy(p => p.Owner).ToDictionary(g => g.Key, g => g.OrderBy(p => p.Id).ToList());
         bool Major(int f) => o.Majors.Contains(w.Factions[f].Key);
@@ -158,19 +182,22 @@ public static class FeudFinder
             }
 
             var homes = new List<string>();
+            var homeKeys = new List<string>();
             foreach (int f in inside)
             {
                 // its home: a town before a farm before an outpost, the bigger first, and a name no other place shares when it has one
-                // (homes go by name: a shared name would make every namesake untakeable)
-                var home = held[f].Where(p => Vector2.Distance(p.Pos, centre) <= radius)
-                    .OrderBy(p => w.Places.Count(q => q.Name == p.Name) > 1 ? 1 : 0).ThenBy(p => KindRank(p.Kind)).ThenByDescending(p => p.Cap).ThenByDescending(p => p.Resource)
-                    .ThenBy(p => p.Id).First();
+                // (Homes stays a readable name list; HomeKeys is what the war protects, so a later rename cannot expose it)
+                var home = PickHome(w, f, centre, radius, held[f])!;
                 homes.Add(home.Name);
+                homeKeys.Add(home.Key);
             }
 
             string name = "feud." + new string([.. w.Factions[inside[0]].Key.Where(char.IsAsciiLetterOrDigit)]).ToLowerInvariant();
             if (theatres.Any(x => x.Name == name)) name += "." + theatres.Count;
-            theatres.Add(new MinorTheatre(name, centre, radius, [.. inside.Select(f => w.Factions[f].Key)], o.Pace, [.. homes.Distinct()]));
+            theatres.Add(new MinorTheatre(name, centre, radius, [.. inside.Select(f => w.Factions[f].Key)], o.Pace, [.. homes.Distinct()])
+            {
+                HomeKeys = [.. homeKeys.Distinct()],
+            });
             notes.Add($"{name}: {string.Join(", ", inside.Select(f => $"{w.Factions[f].Name} ({held[f].Count(p => Vector2.Distance(p.Pos, centre) <= radius)})"))}; centre ({centre.X:0}, {centre.Y:0}), radius {radius:0}; homes {string.Join(", ", homes.Distinct())}; "
                 + $"feuds {string.Join(", ", feuds.Where(e => inside.Contains(e.A) && inside.Contains(e.B)).Select(e => $"{w.Factions[e.A].Name} / {w.Factions[e.B].Name}"))}");
         }
@@ -208,8 +235,14 @@ public static class FeudFinder
         Tune =
         {
             // the Flotsam Ninjas go for Rebirth first, two bands, and a raid that beats its guards frees prisoners (user, 2026-12-27)
-            [RaidRules.FlotsamNinjas] = r => { r.Prefer = ["Rebirth"]; r.FreesAt = ["Rebirth"]; r.PartySize = 2; r.EveryHours = 96; },
-            [RaidRules.BandOfBones] = r => r.Never = ["Admag"],
+            [RaidRules.FlotsamNinjas] = r =>
+            {
+                r.Prefer = ["Rebirth", RaidRules.RebirthPlaceKey];
+                r.FreesAt = ["Rebirth", RaidRules.RebirthPlaceKey];
+                r.PartySize = 2;
+                r.EveryHours = 96;
+            },
+            [RaidRules.BandOfBones] = r => r.Never = ["Admag", RaidRules.AdmagPlaceKey],
         },
     };
 

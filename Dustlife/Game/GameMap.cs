@@ -4,14 +4,15 @@ using Dustlife.Core;
 
 namespace Dustlife.Game;
 
-/// <summary>A faction as the game has it: its record id, name, and the Dustlife flags.</summary>
-public sealed record MapFaction(string Key, string Name, bool Fauna, bool Slaver, bool Disabled = false, float? Aggression = null);
+/// <summary>A faction as the game has it: its record id, name, Dustlife flags, and the structural flags its records give it.</summary>
+public sealed record MapFaction(string Key, string Name, bool Fauna, bool Slaver, bool Disabled = false, float? Aggression = null,
+    bool NotReal = false, bool HasBase = false, bool HasSettlement = false, string? LegalSystem = null);
 
 /// <summary>
 /// A placed town as the game has it: its placement id, name, X/Z, the TOWN type number (the game's <c>TownType</c>), its current holder's
 /// faction key (null: nobody), and whether something outside the simulation holds it (a boss hideout).
 /// </summary>
-public sealed record MapTown(string Key, string Name, Vector2 Pos, int Type, string? Faction, bool Locked = false);
+public sealed record MapTown(string Key, string Name, Vector2 Pos, int Type, string? Faction, bool Locked = false, string? RecordId = null);
 
 /// <summary>
 /// Builds a Dustlife world from the game's factions and towns (port step 5), by the reference bridge's rules, for the mod and the balance
@@ -37,7 +38,7 @@ public static class GameMap
         };
         if (kind == PlaceKind.Lair && hasOwner && !ownerIsFauna) (kind, res) = (PlaceKind.Territory, 1);
         if (kind == PlaceKind.Lair && !hasOwner) return null;
-        if (t.Name == "Drin") (kind, res) = (PlaceKind.Base, 1);
+        if (t.Name == "Drin" || t.Key == "144-rebirth-INGAME" || t.RecordId == "55653-rebirth.mod") (kind, res) = (PlaceKind.Base, 1);
         return (kind, res);
     }
 
